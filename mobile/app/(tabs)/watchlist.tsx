@@ -13,14 +13,14 @@ import { ErrorState } from '../../components/ErrorState';
 import { StockListSkeleton } from '../../components/Skeleton';
 import { StockCard } from '../../components/StockCard';
 import { useAppTheme } from '../../context/ThemeContext';
-import { fetchStocks, getErrorMessage, StockSummary } from '../../services/api';
+import { fetchStocks, getErrorMessage, StockItem } from '../../services/api';
 import { loadWatchlist, toggleWatchlistTicker } from '../../services/watchlist';
 
 export default function WatchlistScreen() {
   const { colors } = useAppTheme();
   const router = useRouter();
 
-  const [stocks, setStocks] = useState<StockSummary[]>([]);
+  const [stocks, setStocks] = useState<StockItem[]>([]);
   const [watchlist, setWatchlist] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);

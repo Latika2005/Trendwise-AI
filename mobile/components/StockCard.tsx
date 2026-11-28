@@ -3,11 +3,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAppTheme } from '../context/ThemeContext';
-import { StockSummary } from '../services/api';
-import { formatPrice, formatSignedPercent } from '../utils/format';
+import { StockItem } from '../services/api';
 
 interface StockCardProps {
-  stock: StockSummary;
+  stock: StockItem;
   isStarred: boolean;
   onPress: () => void;
   onToggleStar: () => void;
@@ -20,10 +19,6 @@ export function StockCard({
   onToggleStar,
 }: StockCardProps) {
   const { colors } = useAppTheme();
-  const isUp = stock.change >= 0;
-  const badgeColor = isUp ? colors.up : colors.down;
-  const badgeBg = isUp ? colors.upSoft : colors.downSoft;
-  const arrow = isUp ? '▲' : '▼';
 
   return (
     <Pressable
@@ -40,36 +35,44 @@ export function StockCard({
       <View style={styles.left}>
         <View style={styles.nameRow}>
           <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-            {stock.name}
+            {stock.short_name}
           </Text>
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              onToggleStar();
-            }}
-            hitSlop={10}
-            accessibilityLabel={
-              isStarred ? `Remove ${stock.name} from watchlist` : `Save ${stock.name} to watchlist`
-            }
-          >
-            <Ionicons
-              name={isStarred ? 'star' : 'star-outline'}
-              size={18}
-              color={isStarred ? '#F59E0B' : colors.textMuted}
-            />
-          </Pressable>
+          <View style={[styles.exchangeBadge, { backgroundColor: colors.primarySoft }]}>
+            <Text style={[styles.exchangeText, { color: colors.primary }]}>
+              {stock.exchange}
+            </Text>
+          </View>
         </View>
-        <Text style={[styles.ticker, { color: colors.textMuted }]}>{stock.ticker}</Text>
+        <Text style={[styles.fullName, { color: colors.textSecondary }]} numberOfLines={1}>
+          {stock.name}
+        </Text>
+        <Text style={[styles.meta, { color: colors.textMuted }]} numberOfLines={1}>
+          {stock.ticker} · {stock.sector}
+        </Text>
       </View>
 
       <View style={styles.right}>
-        <Text style={[styles.price, { color: colors.text }]}>
-          {formatPrice(stock.price, stock.currency)}
-        </Text>
-        <View style={[styles.changeBadge, { backgroundColor: badgeBg }]}>
-          <Text style={[styles.changeText, { color: badgeColor }]}>
-            {arrow} {formatSignedPercent(stock.change_percent)}
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onToggleStar();
+          }}
+          hitSlop={10}
+          accessibilityLabel={
+            isStarred ? `Remove ${stock.short_name} from watchlist` : `Save ${stock.short_name} to watchlist`
+          }
+        >
+          <Ionicons
+            name={isStarred ? 'star' : 'star-outline'}
+            size={20}
+            color={isStarred ? '#F59E0B' : colors.textMuted}
+          />
+        </Pressable>
+        <View style={styles.actionRow}>
+          <Text style={[styles.currencyTag, { color: colors.textMuted }]}>
+            {stock.currency_symbol}
           </Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </View>
       </View>
     </Pressable>
@@ -81,7 +84,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 16,
-    paddingVertical: 15,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -89,7 +92,7 @@ const styles = StyleSheet.create({
   },
   left: {
     flex: 1,
-    gap: 4,
+    gap: 3,
   },
   nameRow: {
     flexDirection: 'row',
@@ -97,30 +100,39 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   name: {
-    fontSize: 16,
+    fontSize: 16.5,
     fontWeight: '700',
     flexShrink: 1,
   },
-  ticker: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.3,
+  exchangeBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  exchangeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  fullName: {
+    fontSize: 13.5,
+    fontWeight: '500',
+  },
+  meta: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   right: {
     alignItems: 'flex-end',
-    gap: 5,
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  price: {
-    fontSize: 17,
-    fontWeight: '700',
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
-  changeBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  changeText: {
-    fontSize: 12.5,
+  currencyTag: {
+    fontSize: 13,
     fontWeight: '700',
   },
 });

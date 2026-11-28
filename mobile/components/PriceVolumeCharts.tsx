@@ -24,7 +24,7 @@ interface PriceVolumeChartsProps {
 
 type OverlayKey = 'sma_5' | 'sma_10' | 'ema_5' | 'ema_20';
 
-const RANGES: HistoryRange[] = ['1M', '3M', '6M', '1Y'];
+const RANGES: HistoryRange[] = ['1M', '2M', 'ALL'];
 
 export function PriceVolumeCharts({
   points,
@@ -49,16 +49,27 @@ export function PriceVolumeCharts({
 
   const chartWidth = Math.max(220, screenWidth - 110);
 
+  // Downsample long ALL history (~1200 points) to ~90 evenly spaced points so SVG rendering stays fast on mobile.
+  const sampledPoints = useMemo(() => {
+    if (points.length <= 90) {
+      return points;
+    }
+    const step = Math.ceil(points.length / 90);
+    return points.filter(
+      (_, idx) => idx % step === 0 || idx === points.length - 1
+    );
+  }, [points]);
+
   const labelIndices = useMemo(() => {
-    const n = points.length;
+    const n = sampledPoints.length;
     if (n === 0) {
       return new Set<number>();
     }
     return new Set<number>([0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1]);
-  }, [points.length]);
+  }, [sampledPoints.length]);
 
   const { dataSet, yAxisOffset, maxValue } = useMemo(() => {
-    if (points.length === 0) {
+    if (sampledPoints.length === 0) {
       return { dataSet: [] as DataSet[], yAxisOffset: 0, maxValue: 100 };
     }
 
@@ -68,12 +79,15 @@ export function PriceVolumeCharts({
 
     let minVal = Infinity;
     let maxVal = -Infinity;
-    points.forEach((p) => {
+    sampledPoints.forEach((p) => {
       minVal = Math.min(minVal, p.close);
       maxVal = Math.max(maxVal, p.close);
       activeKeys.forEach((k) => {
-        minVal = Math.min(minVal, p[k]);
-        maxVal = Math.max(maxVal, p[k]);
+        const val = p[k];
+        if (val !== null && Number.isFinite(val)) {
+          minVal = Math.min(minVal, val);
+          maxVal = Math.max(maxVal, val);
+        }
       });
     });
 
@@ -83,7 +97,7 @@ export function PriceVolumeCharts({
 
     const sets: DataSet[] = [
       {
-        data: points.map((p, idx) => ({
+        data: sampledPoints.map((p, idx) => ({
           value: p.close,
           label: labelIndices.has(idx) ? formatShortDate(p.date) : '',
         })),
@@ -102,8 +116,15 @@ export function PriceVolumeCharts({
     };
 
     activeKeys.forEach((key, idx) => {
+      const firstValidIdx = sampledPoints.findIndex((p) => p[key] !== null);
+      if (firstValidIdx === -1) {
+        return;
+      }
       sets.push({
-        data: points.map((p) => ({ value: p[key] })),
+        data: sampledPoints
+          .slice(firstValidIdx)
+          .map((p) => ({ value: p[key] ?? p.close })),
+        startIndex: firstValidIdx,
         color: overlayColorMap[key],
         thickness: 1.6,
         hideDataPoints: true,
@@ -116,19 +137,20 @@ export function PriceVolumeCharts({
       yAxisOffset: offset,
       maxValue: computedMax,
     };
-  }, [points, overlays, colors, labelIndices]);
+  }, [sampledPoints, overlays, colors, labelIndices]);
 
   const volumeBars = useMemo(() => {
-    if (points.length === 0) {
+    if (sampledPoints.length === 0) {
       return [];
     }
-    // Keep at most ~45 evenly spaced bars so volume bars remain legible in 6M/1Y views.
-    const step = Math.max(1, Math.ceil(points.length / 45));
-    const sampled = points.filter((_, idx) => idx % step === 0 || idx === points.length - 1);
-    const lastIdx = sampled.length - 1;
+    const step = Math.max(1, Math.ceil(sampledPoints.length / 42));
+    const bars = sampledPoints.filter(
+      (_, idx) => idx % step === 0 || idx === sampledPoints.length - 1
+    );
+    const lastIdx = bars.length - 1;
     const midIdx = Math.floor(lastIdx / 2);
 
-    return sampled.map((p, idx) => ({
+    return bars.map((p, idx) => ({
       value: p.volume,
       frontColor: p.close >= p.open ? colors.up : colors.down,
       label:
@@ -136,7 +158,7 @@ export function PriceVolumeCharts({
           ? formatShortDate(p.date)
           : '',
     }));
-  }, [points, colors.up, colors.down]);
+  }, [sampledPoints, colors.up, colors.down]);
 
   const barMetrics = useMemo(() => {
     const count = Math.max(1, volumeBars.length);
@@ -192,9 +214,13 @@ export function PriceVolumeCharts({
           </View>
         </View>
 
-        {/* Moving average toggles */}
         <View style={styles.toggleRow}>
-          <View style={[styles.legendChip, { borderColor: colors.primary, backgroundColor: colors.primarySoft }]}>
+          <View
+            style={[
+              styles.legendChip,
+              { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+            ]}
+          >
             <View style={[styles.dot, { backgroundColor: colors.primary }]} />
             <Text style={[styles.legendText, { color: colors.text }]}>Close</Text>
           </View>
@@ -229,7 +255,7 @@ export function PriceVolumeCharts({
               Updating {range} chart...
             </Text>
           </View>
-        ) : points.length > 1 ? (
+        ) : sampledPoints.length > 1 ? (
           <View style={styles.chartWrap}>
             <LineChart
               dataSet={dataSet}
@@ -245,7 +271,7 @@ export function PriceVolumeCharts({
               rulesType="dashed"
               xAxisColor={colors.border}
               yAxisColor={colors.border}
-              yAxisLabelWidth={54}
+              yAxisLabelWidth={56}
               yAxisTextStyle={{ color: colors.textMuted, fontSize: 10.5 }}
               xAxisLabelTextStyle={{
                 color: colors.textMuted,

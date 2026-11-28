@@ -14,14 +14,14 @@ import { ErrorState } from '../../components/ErrorState';
 import { StockListSkeleton } from '../../components/Skeleton';
 import { StockCard } from '../../components/StockCard';
 import { useAppTheme } from '../../context/ThemeContext';
-import { fetchStocks, getErrorMessage, StockSummary } from '../../services/api';
+import { fetchStocks, getErrorMessage, StockItem } from '../../services/api';
 import { loadWatchlist, toggleWatchlistTicker } from '../../services/watchlist';
 
 export default function HomeScreen() {
   const { colors } = useAppTheme();
   const router = useRouter();
 
-  const [stocks, setStocks] = useState<StockSummary[]>([]);
+  const [stocks, setStocks] = useState<StockItem[]>([]);
   const [watchlist, setWatchlist] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -67,6 +67,7 @@ export default function HomeScreen() {
     return stocks.filter(
       (item) =>
         item.name.toLowerCase().includes(q) ||
+        item.short_name.toLowerCase().includes(q) ||
         item.ticker.toLowerCase().includes(q)
     );
   }, [stocks, query]);
@@ -80,7 +81,7 @@ export default function HomeScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.headerBlock}>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          Next-day direction estimates powered by Random Forest & Gemini AI
+          Tap any stock to inspect Random Forest predictions, charts & AI insights
         </Text>
         <View
           style={[
@@ -92,7 +93,7 @@ export default function HomeScreen() {
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search by stock name or ticker..."
+            placeholder="Search by company or ticker (e.g. Reliance, AAPL)..."
             placeholderTextColor={colors.textMuted}
             style={[styles.searchInput, { color: colors.text }]}
             autoCapitalize="none"
