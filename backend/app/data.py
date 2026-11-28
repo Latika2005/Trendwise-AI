@@ -1,52 +1,50 @@
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 import pandas as pd
 import yfinance as yf
 
 from app.config import STOCK_MAP
 
-# Cache Yahoo Finance responses for 4 hours to avoid repeated network calls.
-DATA_CACHE_TTL_SECONDS: int = 4 * 60 * 60
+# Cache fetched Yahoo Finance data in memory for 30 minutes.
+DATA_CACHE_TTL_SECONDS: int = 30 * 60
+MIN_REQUIRED_ROWS: int = 200
 _DATA_CACHE: dict[str, tuple[float, pd.DataFrame]] = {}
 
 
 class DataFetchError(Exception):
-    """Raised when stock market data cannot be retrieved or is empty."""
+    """Raised when Yahoo Finance fails or returns fewer than 200 valid rows."""
 
 
 class UnknownTickerError(Exception):
-    """Raised when a requested ticker is not in the supported stocks list."""
+    """Raised when a requested ticker is not in the supported list."""
 
 
 def validate_ticker(ticker: str) -> str:
     """Normalize and validate that a ticker is supported."""
     normalized = ticker.strip().upper()
     if normalized not in STOCK_MAP:
-        raise UnknownTickerError(f"Unsupported ticker: {ticker}")
+        raise UnknownTickerError(f"Ticker '{ticker}' is not supported.")
     return normalized
 
 
 def clear_data_cache() -> None:
-    """Clear the in-memory OHLCV cache (useful for testing)."""
+    """Clear the in-memory OHLCV cache."""
     _DATA_CACHE.clear()
 
 
-def _clean_ohlcv(raw_df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize yfinance output to sorted, NaN-free daily OHLCV columns."""
+def _clean_ohlcv(raw_df: pd.DataFrame, ticker: str) -> pd.DataFrame:
+    """Normalize yfinance output to chronological, NaN-free daily OHLCV rows."""
     if raw_df is None or raw_df.empty:
-        raise DataFetchError("Yahoo Finance returned no price data.")
+        raise DataFetchError(f"Yahoo Finance returned no price data for '{ticker}'.")
 
     df = raw_df.copy()
-
-    # Handle MultiIndex columns if yfinance returns (Field, Ticker).
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = [col[0] for col in df.columns]
 
     df = df.reset_index()
     df.columns = [str(col).strip().lower() for col in df.columns]
 
-    # yfinance may name the index column 'date' or 'datetime'.
     if "datetime" in df.columns and "date" not in df.columns:
         df = df.rename(columns={"datetime": "date"})
 
@@ -68,8 +66,10 @@ def _clean_ohlcv(raw_df: pd.DataFrame) -> pd.DataFrame:
     df = df.drop_duplicates(subset=["date"], keep="last")
     df = df.reset_index(drop=True)
 
-    if df.empty:
-        raise DataFetchError("No valid OHLCV rows remained after cleaning.")
+    if len(df) < MIN_REQUIRED_ROWS:
+        raise DataFetchError(
+            f"Insufficient market data for '{ticker}': received {len(df)} rows, need at least {MIN_REQUIRED_ROWS}."
+        )
 
     return df
 
@@ -78,9 +78,9 @@ def fetch_stock_data(
     ticker: str,
     period: str = "5y",
     use_cache: bool = True,
-    now_fn: Optional[callable] = None,
+    now_fn: Optional[Callable[[], float]] = None,
 ) -> pd.DataFrame:
-    """Fetch 5 years of daily OHLCV data for a supported ticker with TTL caching."""
+    """Fetch 5 years of daily OHLCV data for a supported ticker with 30-min cache."""
     normalized = validate_ticker(ticker)
     current_time = now_fn() if now_fn is not None else time.time()
 
@@ -92,9 +92,9 @@ def fetch_stock_data(
     try:
         raw_df = yf.Ticker(normalized).history(period=period, interval="1d", auto_adjust=True)
     except Exception as exc:
-        raise DataFetchError(f"Failed to fetch data for {normalized}: {exc}") from exc
+        raise DataFetchError(f"Failed to fetch data for '{normalized}': {exc}") from exc
 
-    cleaned = _clean_ohlcv(raw_df)
+    cleaned = _clean_ohlcv(raw_df, normalized)
     if use_cache:
         _DATA_CACHE[normalized] = (current_time, cleaned.copy())
 
