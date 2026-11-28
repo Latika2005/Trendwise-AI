@@ -4,16 +4,12 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.data import DataFetchError, clear_data_cache
-from app.db import Base, get_db
 from app.main import app
 
 
-def _make_sample_ohlcv(num_days: int = 200, seed: int = 11) -> pd.DataFrame:
+def _make_sample_ohlcv(num_days: int = 240, seed: int = 11) -> pd.DataFrame:
     dates = pd.bdate_range(end="2026-11-27", periods=num_days)
     rng = np.random.default_rng(seed)
     returns = rng.normal(0.0005, 0.015, size=num_days)
@@ -34,96 +30,99 @@ def _make_sample_ohlcv(num_days: int = 200, seed: int = 11) -> pd.DataFrame:
     )
 
 
-def _make_test_client(tmp_path: Path) -> TestClient:
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+def test_health_stocks_and_search() -> None:
+    client = TestClient(app)
+    res = client.get("/health", headers={"Origin": "http://localhost:3000"})
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok"}
+    assert res.headers.get("access-control-allow-origin") == "*"
 
-    def override_get_db():
-        db = TestingSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
+    stocks_res = client.get("/api/stocks")
+    assert stocks_res.status_code == 200
+    stocks = stocks_res.json()
+    assert len(stocks) == 12
+    assert stocks[0]["ticker"] == "RELIANCE.NS"
+    assert stocks[0]["currency_symbol"] == "₹"
 
-    app.dependency_overrides[get_db] = override_get_db
-    return TestClient(app)
+    search_res = client.get("/api/stocks/search?q=rel")
+    assert search_res.status_code == 200
+    assert [s["ticker"] for s in search_res.json()] == ["RELIANCE.NS"]
 
-
-def test_health_and_cors(tmp_path: Path) -> None:
-    client = _make_test_client(tmp_path)
-    try:
-        res = client.get("/health", headers={"Origin": "http://localhost:8081"})
-        assert res.status_code == 200
-        assert res.json() == {"status": "ok"}
-        assert res.headers.get("access-control-allow-origin") == "*"
-    finally:
-        app.dependency_overrides.clear()
+    empty_search = client.get("/api/stocks/search?q=")
+    assert len(empty_search.json()) == 12
 
 
-def test_stocks_history_predict_insight_and_history_endpoints(tmp_path: Path) -> None:
+def test_overview_history_match_and_insight_fallback(tmp_path: Path) -> None:
     clear_data_cache()
-    sample_df = _make_sample_ohlcv(200)
-    client = _make_test_client(tmp_path)
-    try:
-        with (
-            patch("app.main.fetch_stock_data", return_value=sample_df),
-            patch("app.model.fetch_stock_data", return_value=sample_df),
-            patch("app.model.MODELS_DIR", tmp_path),
-            patch("app.insight.GEMINI_API_KEY", ""),
-        ):
-            stocks_res = client.get("/stocks")
-            assert stocks_res.status_code == 200
-            stocks_data = stocks_res.json()
-            assert len(stocks_data) == 6
-            assert any(s["ticker"] == "RELIANCE.NS" and s["currency"] == "₹" for s in stocks_data)
-            assert any(s["ticker"] == "AAPL" and s["currency"] == "$" for s in stocks_data)
+    sample_df = _make_sample_ohlcv(240)
+    db_file = tmp_path / "insights.db"
+    client = TestClient(app)
 
-            hist_res = client.get("/stocks/AAPL/history?range=1M")
-            assert hist_res.status_code == 200
-            hist_data = hist_res.json()
-            assert hist_data["ticker"] == "AAPL"
-            assert hist_data["range"] == "1M"
-            assert len(hist_data["points"]) > 0
-            assert "sma_5" in hist_data["points"][0]
-            assert "ema_20" in hist_data["points"][0]
+    with (
+        patch("app.main.fetch_stock_data", return_value=sample_df),
+        patch("app.model.fetch_stock_data", return_value=sample_df),
+        patch("app.model.MODELS_DIR", tmp_path),
+        patch("app.insight.INSIGHTS_DB_PATH", db_file),
+        patch("app.insight.get_gemini_api_key", return_value=""),
+        patch("app.insight.get_gemini_model", return_value=""),
+    ):
+        ov_res = client.get("/api/stocks/RELIANCE.NS/overview")
+        assert ov_res.status_code == 200
+        overview = ov_res.json()
 
-            pred_res = client.get("/predict/RELIANCE.NS")
-            assert pred_res.status_code == 200
-            pred_data = pred_res.json()
-            assert pred_data["direction"] in {"UP", "DOWN"}
-            assert pred_data["up_votes"] + pred_data["down_votes"] == 50
-            assert "accuracy" in pred_data["metrics"]
+        assert overview["data_label"] == "NSE Historical Engine"
+        assert overview["prediction"]["votes_up"] + overview["prediction"]["votes_down"] == 50
+        expected_conf = round(
+            max(overview["prediction"]["votes_up"], overview["prediction"]["votes_down"]) / 50 * 100.0,
+            1,
+        )
+        assert overview["prediction"]["confidence"] == expected_conf
+        assert overview["price"]["change_percent"] == overview["indicators"]["daily_return"]
 
-            insight_res = client.get("/insight/RELIANCE.NS")
-            assert insight_res.status_code == 200
-            insight_data = insight_res.json()
-            assert insight_data["source"] == "fallback"
-            assert "This is an estimate, not financial advice." in insight_data["text"]
+        hist_1m = client.get("/api/stocks/RELIANCE.NS/history?range=1M")
+        assert hist_1m.status_code == 200
+        hist_1m_data = hist_1m.json()
+        assert len(hist_1m_data["points"]) == 21
+        last_point = hist_1m_data["points"][-1]
+        assert last_point["close"] == overview["price"]["last"]
+        assert last_point["sma_5"] == overview["indicators"]["sma_5"]
+        assert last_point["sma_10"] == overview["indicators"]["sma_10"]
+        assert last_point["ema_5"] == overview["indicators"]["ema_5"]
+        assert last_point["ema_20"] == overview["indicators"]["ema_20"]
 
-            saved_res = client.get("/history/predictions?ticker=RELIANCE.NS")
-            assert saved_res.status_code == 200
-            saved_data = saved_res.json()
-            assert len(saved_data) == 1
-            assert saved_data[0]["ticker"] == "RELIANCE.NS"
-    finally:
-        app.dependency_overrides.clear()
+        hist_2m = client.get("/api/stocks/RELIANCE.NS/history?range=2M")
+        assert hist_2m.status_code == 200
+        assert len(hist_2m.json()["points"]) == 42
+
+        hist_all = client.get("/api/stocks/RELIANCE.NS/history?range=ALL")
+        assert hist_all.status_code == 200
+        all_points = hist_all.json()["points"]
+        assert len(all_points) == 240
+        # First point has null SMA10 rather than NaN.
+        assert all_points[0]["sma_10"] is None
+
+        ins_res = client.get("/api/stocks/RELIANCE.NS/insight")
+        assert ins_res.status_code == 200
+        ins_data = ins_res.json()
+        assert ins_data["is_fallback"] is True
+        assert ins_data["source"] == "fallback"
+        assert len(ins_data["technical_drivers"]) == 3
+        assert len(ins_data["explanation_paragraphs"]) == 2
+        assert len(ins_data["risk_watchouts"]) == 3
 
 
-def test_error_responses_404_and_503(tmp_path: Path) -> None:
-    client = _make_test_client(tmp_path)
-    try:
-        res_404 = client.get("/predict/NOT_A_STOCK")
-        assert res_404.status_code == 404
-        assert "detail" in res_404.json()
+def test_contract_error_responses() -> None:
+    client = TestClient(app)
 
-        with patch("app.main.fetch_stock_data", side_effect=DataFetchError("Yahoo Finance down")):
-            res_503 = client.get("/stocks/AAPL/history")
-            assert res_503.status_code == 503
-            assert "Yahoo Finance down" in res_503.json()["detail"]
-    finally:
-        app.dependency_overrides.clear()
+    res_404 = client.get("/api/stocks/XYZ/overview")
+    assert res_404.status_code == 404
+    assert res_404.json()["error"]["code"] == "UNKNOWN_TICKER"
+
+    res_400 = client.get("/api/stocks/AAPL/history?range=6M")
+    assert res_400.status_code == 400
+    assert res_400.json()["error"]["code"] == "BAD_RANGE"
+
+    with patch("app.main.fetch_stock_data", side_effect=DataFetchError("Yahoo Finance down")):
+        res_503 = client.get("/api/stocks/AAPL/history?range=1M")
+        assert res_503.status_code == 503
+        assert res_503.json()["error"]["code"] == "DATA_UNAVAILABLE"

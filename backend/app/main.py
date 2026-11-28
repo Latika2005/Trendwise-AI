@@ -1,61 +1,71 @@
-from contextlib import asynccontextmanager
-from typing import Literal
+import math
+from typing import Any
 
 import pandas as pd
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.orm import Session
 
-from app.config import STOCK_MAP, SUPPORTED_STOCKS, get_currency_symbol
+from app.config import STOCK_MAP, SUPPORTED_STOCKS
 from app.data import DataFetchError, UnknownTickerError, fetch_stock_data, validate_ticker
-from app.db import get_db, get_prediction_history, init_db, save_prediction
-from app.features import build_features
-from app.insight import generate_insight
+from app.features import compute_all_indicators
+from app.insight import generate_stock_insight
 from app.model import predict_stock
 from app.schemas import (
     HealthResponse,
     HistoryPoint,
-    InsightResponse,
-    PredictionHistoryItem,
-    PredictionResponse,
     StockHistoryResponse,
-    StockSummary,
+    StockInsightResponse,
+    StockItem,
+    StockOverviewResponse,
 )
 
-RANGE_DAYS: dict[str, int] = {
-    "1M": 30,
-    "3M": 90,
-    "6M": 180,
-    "1Y": 365,
+RANGE_COUNTS: dict[str, int | None] = {
+    "1M": 21,
+    "2M": 42,
+    "ALL": None,
 }
 
-
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    init_db()
-    yield
-
-
-app = FastAPI(title="TrendWise AI API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="TrendWise AI API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": {"code": code, "message": message}},
+    )
+
+
 @app.exception_handler(UnknownTickerError)
 async def unknown_ticker_handler(_request: Request, exc: UnknownTickerError) -> JSONResponse:
-    return JSONResponse(status_code=404, content={"detail": str(exc)})
+    return _error_response(404, "UNKNOWN_TICKER", str(exc))
 
 
 @app.exception_handler(DataFetchError)
-async def data_fetch_error_handler(_request: Request, exc: DataFetchError) -> JSONResponse:
-    return JSONResponse(status_code=503, content={"detail": str(exc)})
+async def data_unavailable_handler(_request: Request, exc: DataFetchError) -> JSONResponse:
+    return _error_response(503, "DATA_UNAVAILABLE", str(exc))
+
+
+@app.exception_handler(Exception)
+async def internal_error_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    return _error_response(500, "INTERNAL_ERROR", "An unexpected internal error occurred.")
+
+
+def _opt_round(val: Any) -> float | None:
+    if val is None or pd.isna(val):
+        return None
+    f = float(val)
+    if not math.isfinite(f):
+        return None
+    return round(f, 2)
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -64,50 +74,57 @@ def health_check() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
-@app.get("/stocks", response_model=list[StockSummary])
-def list_stocks() -> list[StockSummary]:
-    """Return supported stocks with latest close price and day change."""
-    summaries: list[StockSummary] = []
-    for item in SUPPORTED_STOCKS:
-        ticker = item["ticker"]
-        df = fetch_stock_data(ticker)
-        latest = df.iloc[-1]
-        prev_close = float(df.iloc[-2]["close"]) if len(df) >= 2 else float(latest["close"])
-        latest_close = float(latest["close"])
-        change = latest_close - prev_close
-        change_pct = (change / prev_close * 100.0) if prev_close > 0 else 0.0
-
-        summaries.append(
-            StockSummary(
-                name=item["name"],
-                ticker=ticker,
-                currency=get_currency_symbol(ticker),
-                price=round(latest_close, 2),
-                change=round(change, 2),
-                change_percent=round(change_pct, 2),
-                as_of_date=pd.Timestamp(latest["date"]).strftime("%Y-%m-%d"),
-            )
-        )
-    return summaries
+@app.get("/api/stocks", response_model=list[StockItem])
+def list_stocks() -> list[StockItem]:
+    """Return all supported stocks."""
+    return [StockItem(**item) for item in SUPPORTED_STOCKS]
 
 
-@app.get("/stocks/{ticker}/history", response_model=StockHistoryResponse)
+@app.get("/api/stocks/search", response_model=list[StockItem])
+def search_stocks(q: str = Query(default="")) -> list[StockItem]:
+    """Filter supported stocks case-insensitively by name, short_name, or ticker."""
+    term = q.strip().lower()
+    if not term:
+        return [StockItem(**item) for item in SUPPORTED_STOCKS]
+
+    matches = [
+        StockItem(**item)
+        for item in SUPPORTED_STOCKS
+        if term in item["name"].lower()
+        or term in item["short_name"].lower()
+        or term in item["ticker"].lower()
+    ]
+    return matches
+
+
+@app.get("/api/stocks/{ticker}/overview", response_model=StockOverviewResponse)
+def stock_overview(ticker: str) -> StockOverviewResponse:
+    """Return latest price, Random Forest prediction, test metrics, and indicators."""
+    result = predict_stock(ticker)
+    clean_payload = {k: v for k, v in result.items() if not k.startswith("_")}
+    return StockOverviewResponse(**clean_payload)
+
+
+@app.get("/api/stocks/{ticker}/history", response_model=StockHistoryResponse)
 def stock_history(
     ticker: str,
-    range: Literal["1M", "3M", "6M", "1Y"] = Query(default="3M"),
-) -> StockHistoryResponse:
-    """Return historical OHLCV and moving averages for the requested range."""
+    range: str = Query(default="ALL"),
+) -> StockHistoryResponse | JSONResponse:
+    """Return historical OHLCV and indicators computed on full series, sliced to range."""
     normalized = validate_ticker(ticker)
-    raw_df = fetch_stock_data(normalized)
-    featured = build_features(raw_df)
-    if featured.empty:
-        raise DataFetchError(f"No historical feature points available for {normalized}.")
+    normalized_range = range.strip().upper()
+    if normalized_range not in RANGE_COUNTS:
+        return _error_response(
+            400,
+            "BAD_RANGE",
+            f"Invalid range '{range}'. Expected one of: 1M, 2M, ALL.",
+        )
 
-    latest_date = pd.Timestamp(featured["date"].iloc[-1])
-    cutoff_date = latest_date - pd.Timedelta(days=RANGE_DAYS[range])
-    sliced = featured[featured["date"] >= cutoff_date]
-    if sliced.empty:
-        sliced = featured.tail(30)
+    raw_df = fetch_stock_data(normalized)
+    full_df = compute_all_indicators(raw_df)
+
+    limit = RANGE_COUNTS[normalized_range]
+    sliced = full_df.tail(limit) if limit is not None else full_df
 
     points = [
         HistoryPoint(
@@ -117,73 +134,25 @@ def stock_history(
             low=round(float(row["low"]), 2),
             close=round(float(row["close"]), 2),
             volume=int(round(float(row["volume"]))),
-            sma_5=round(float(row["sma_5"]), 2),
-            sma_10=round(float(row["sma_10"]), 2),
-            ema_5=round(float(row["ema_5"]), 2),
-            ema_20=round(float(row["ema_20"]), 2),
+            sma_5=_opt_round(row["sma_5"]),
+            sma_10=_opt_round(row["sma_10"]),
+            ema_5=_opt_round(row["ema_5"]),
+            ema_20=_opt_round(row["ema_20"]),
         )
         for _, row in sliced.iterrows()
     ]
 
     return StockHistoryResponse(
         ticker=normalized,
-        name=STOCK_MAP[normalized],
-        currency=get_currency_symbol(normalized),
-        range=range,
+        range=normalized_range,  # type: ignore[arg-type]
+        currency_symbol=STOCK_MAP[normalized]["currency_symbol"],
         points=points,
     )
 
 
-@app.get("/predict/{ticker}", response_model=PredictionResponse)
-def predict_next_day(ticker: str, db: Session = Depends(get_db)) -> PredictionResponse:
-    """Predict next-day stock direction, save to SQLite, and return metrics and indicators."""
-    normalized = validate_ticker(ticker)
-    result = predict_stock(normalized)
-
-    save_prediction(
-        db=db,
-        ticker=normalized,
-        as_of_date=result["as_of_date"],
-        direction=result["direction"],
-        confidence=result["confidence"],
-        up_votes=result["up_votes"],
-        down_votes=result["down_votes"],
-    )
-
-    return PredictionResponse(
-        **result,
-        name=STOCK_MAP[normalized],
-        currency=get_currency_symbol(normalized),
-    )
-
-
-@app.get("/insight/{ticker}", response_model=InsightResponse)
-def stock_insight(ticker: str, db: Session = Depends(get_db)) -> InsightResponse:
-    """Generate or return cached Gemini/fallback plain-English explanation."""
-    normalized = validate_ticker(ticker)
-    prediction = predict_stock(normalized)
-    insight = generate_insight(ticker=normalized, prediction=prediction, db=db)
-    return InsightResponse(**insight)
-
-
-@app.get("/history/predictions", response_model=list[PredictionHistoryItem])
-def prediction_history(
-    ticker: str | None = Query(default=None),
-    db: Session = Depends(get_db),
-) -> list[PredictionHistoryItem]:
-    """Return past predictions saved in SQLite, optionally filtered by ticker."""
-    normalized = validate_ticker(ticker) if ticker else None
-    records = get_prediction_history(db=db, ticker=normalized)
-    return [
-        PredictionHistoryItem(
-            id=row.id,
-            ticker=row.ticker,
-            as_of_date=row.as_of_date,
-            direction=row.direction,
-            confidence=row.confidence,
-            up_votes=row.up_votes,
-            down_votes=row.down_votes,
-            created_at=row.created_at,
-        )
-        for row in records
-    ]
+@app.get("/api/stocks/{ticker}/insight", response_model=StockInsightResponse)
+def stock_insight(ticker: str) -> StockInsightResponse:
+    """Return Gemini (or fallback) market insight + deterministic drivers and watchouts."""
+    overview = predict_stock(ticker)
+    insight_payload = generate_stock_insight(overview)
+    return StockInsightResponse(**insight_payload)
