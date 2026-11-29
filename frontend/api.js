@@ -13,7 +13,7 @@ const TrendWiseAPI = (() => {
     localStorage.getItem("trendwise-api-url") ||
     defaultUrl
   ).replace(/\/+$/, "");
-  const TIMEOUT_MS = 25000;
+  const TIMEOUT_MS = 60000;
 
   async function request(path) {
     const controller = new AbortController();

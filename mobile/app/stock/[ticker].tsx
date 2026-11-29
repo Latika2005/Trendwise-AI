@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ErrorState } from '../../components/ErrorState';
@@ -19,6 +19,7 @@ import {
   fetchStockInsight,
   fetchStockOverview,
   getErrorMessage,
+  HistoryPoint,
   HistoryRange,
   StockHistoryResponse,
   StockInsightResponse,
@@ -31,12 +32,40 @@ import {
   formatVolume,
 } from '../../utils/format';
 
+type MatrixFilter = 'ALL' | 'UP' | 'DOWN';
+
+function computeRsi14(points: HistoryPoint[]): number | null {
+  const recent = points.slice(-15);
+  if (recent.length < 2) {
+    return null;
+  }
+  let gains = 0;
+  let losses = 0;
+  for (let i = 1; i < recent.length; i += 1) {
+    const diff = recent[i].close - recent[i - 1].close;
+    if (diff > 0) {
+      gains += diff;
+    } else {
+      losses -= diff;
+    }
+  }
+  const periods = recent.length - 1;
+  const avgGain = gains / periods;
+  const avgLoss = losses / periods;
+  if (avgLoss === 0) {
+    return avgGain === 0 ? 50 : 100;
+  }
+  return 100 - 100 / (1 + avgGain / avgLoss);
+}
+
 export default function StockDetailScreen() {
   const { ticker } = useLocalSearchParams<{ ticker: string }>();
   const normalizedTicker = decodeURIComponent(String(ticker || '')).toUpperCase();
   const { colors } = useAppTheme();
+  const router = useRouter();
 
   const [range, setRange] = useState<HistoryRange>('2M');
+  const [matrixFilter, setMatrixFilter] = useState<MatrixFilter>('ALL');
   const [overview, setOverview] = useState<StockOverviewResponse | null>(null);
   const [history, setHistory] = useState<StockHistoryResponse | null>(null);
   const [insight, setInsight] = useState<StockInsightResponse | null>(null);
@@ -108,14 +137,41 @@ export default function StockDetailScreen() {
     setIsStarred(updated.includes(normalizedTicker));
   };
 
+  const rsi14 = useMemo(
+    () => (history ? computeRsi14(history.points) : null),
+    [history]
+  );
+
+  const matrixRows = useMemo(() => {
+    if (!history || history.points.length < 2) {
+      return [];
+    }
+    const pts = history.points;
+    const rows = pts
+      .slice(1)
+      .map((pt, i) => {
+        const prev = pts[i];
+        const ret = prev.close > 0 ? ((pt.close - prev.close) / prev.close) * 100 : 0;
+        const spread = pt.high - pt.low;
+        const target = pt.close > prev.close ? 'UP' : 'DOWN';
+        return { ...pt, ret, spread, target };
+      })
+      .reverse();
+
+    const filtered =
+      matrixFilter === 'ALL' ? rows : rows.filter((r) => r.target === matrixFilter);
+    return filtered.slice(0, 15);
+  }, [history, matrixFilter]);
+
   const currency = overview?.currency_symbol || '$';
   const isPriceUp = (overview?.price.change_percent ?? 0) >= 0;
+  const avatarText = normalizedTicker.slice(0, 2);
 
   return (
     <>
       <Stack.Screen
         options={{
-          title: normalizedTicker || 'Stock Detail',
+          title: normalizedTicker || 'Stock Dashboard',
           headerRight: () => (
             <Pressable
               onPress={handleToggleWatchlist}
@@ -140,7 +196,7 @@ export default function StockDetailScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => loadAll(range, true)}
-            tintColor={colors.primary}
+            tintColor={colors.brandCyan}
           />
         }
       >
@@ -155,7 +211,21 @@ export default function StockDetailScreen() {
           </View>
         ) : (
           <View style={styles.sections}>
-            {/* 1. Stock Header */}
+            {/* Back to Search (Home) */}
+            <Pressable
+              onPress={() => router.back()}
+              style={[
+                styles.backBar,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Ionicons name="arrow-back" size={16} color={colors.text} />
+              <Text style={[styles.backText, { color: colors.text }]}>
+                Back to Search (Home)
+              </Text>
+            </Pressable>
+
+            {/* 1. Stock Header Banner Card */}
             <View
               style={[
                 styles.card,
@@ -163,147 +233,57 @@ export default function StockDetailScreen() {
               ]}
             >
               <View style={styles.headerTop}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={[styles.companyName, { color: colors.text }]}>
-                    {overview.name}
-                  </Text>
-                  <Text style={[styles.tickerSub, { color: colors.textMuted }]}>
-                    {overview.ticker} · {overview.exchange} · {overview.sector}
-                  </Text>
-                  <Text style={[styles.sessionSub, { color: colors.textMuted }]}>
-                    {overview.data_label} · Session {overview.latest_session}
-                  </Text>
-                </View>
-                <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                  <Text style={[styles.bigPrice, { color: colors.text }]}>
-                    {formatPrice(overview.price.last, currency)}
-                  </Text>
+                <View style={styles.titleLeft}>
                   <View
                     style={[
-                      styles.pill,
-                      {
-                        backgroundColor: isPriceUp
-                          ? colors.upSoft
-                          : colors.downSoft,
-                      },
+                      styles.avatar,
+                      { backgroundColor: colors.brandCyan },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.pillText,
-                        { color: isPriceUp ? colors.up : colors.down },
-                      ]}
-                    >
-                      {isPriceUp ? '▲' : '▼'}{' '}
-                      {overview.price.change >= 0 ? '+' : ''}
-                      {overview.price.change.toFixed(2)} (
-                      {formatSignedPercent(overview.price.change_percent)})
+                    <Text style={styles.avatarText}>{avatarText}</Text>
+                  </View>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={[styles.companyName, { color: colors.text }]}>
+                      {overview.name}
+                    </Text>
+                    <Text style={[styles.tickerSub, { color: colors.textMuted }]}>
+                      {overview.ticker} • {overview.exchange} • {overview.sector}
+                    </Text>
+                    <Text style={[styles.sessionSub, { color: colors.textMuted }]}>
+                      {overview.data_label} · {overview.latest_session}
                     </Text>
                   </View>
                 </View>
               </View>
-            </View>
 
-            {/* 2. Prediction Card */}
-            {(() => {
-              const pred = overview.prediction;
-              const predUp = pred.direction === 'UP';
-              const predColor = predUp ? colors.up : colors.down;
-              const predBg = predUp ? colors.upSoft : colors.downSoft;
-              const total = Math.max(1, pred.n_trees);
-              const upPct = (pred.votes_up / total) * 100;
-              const downPct = (pred.votes_down / total) * 100;
-
-              return (
+              <View style={styles.priceRow}>
+                <Text style={[styles.bigPrice, { color: colors.text }]}>
+                  {formatPrice(overview.price.last, currency)}
+                </Text>
                 <View
                   style={[
-                    styles.card,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    styles.pill,
+                    {
+                      backgroundColor: isPriceUp ? colors.upSoft : colors.downSoft,
+                    },
                   ]}
                 >
-                  <View style={styles.predHeader}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-                        {pred.model.toUpperCase()} · {pred.predicts_for.toUpperCase()}
-                      </Text>
-                      <Text style={[styles.confText, { color: colors.text }]}>
-                        {pred.confidence.toFixed(1)}% confidence
-                      </Text>
-                    </View>
-                    <View style={[styles.directionBadge, { backgroundColor: predBg }]}>
-                      <Text style={[styles.directionText, { color: predColor }]}>
-                        {pred.direction} {predUp ? '▲' : '▼'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.voteBarWrap}>
-                    <View
-                      style={[
-                        styles.voteBarTrack,
-                        { backgroundColor: colors.surfaceElevated },
-                      ]}
-                    >
-                      <View
-                        style={{
-                          width: `${upPct}%`,
-                          height: '100%',
-                          backgroundColor: colors.up,
-                        }}
-                      />
-                      <View
-                        style={{
-                          width: `${downPct}%`,
-                          height: '100%',
-                          backgroundColor: colors.down,
-                        }}
-                      />
-                    </View>
-                    <Text style={[styles.voteLabel, { color: colors.textSecondary }]}>
-                      {pred.votes_up} trees UP · {pred.votes_down} trees DOWN ({pred.n_trees} trees)
-                    </Text>
-                  </View>
-                </View>
-              );
-            })()}
-
-            {/* 3. Model Metrics Row */}
-            <View style={styles.sectionBlock}>
-              <Text style={[styles.blockTitle, { color: colors.text }]}>
-                Test Set Model Metrics
-              </Text>
-              <View style={styles.metricsRow}>
-                {[
-                  { label: 'Accuracy', value: `${overview.metrics.accuracy.toFixed(1)}%` },
-                  { label: 'Precision', value: `${overview.metrics.precision.toFixed(1)}%` },
-                  { label: 'Recall', value: `${overview.metrics.recall.toFixed(1)}%` },
-                  { label: 'F1', value: `${overview.metrics.f1.toFixed(1)}%` },
-                ].map((metric) => (
-                  <View
-                    key={metric.label}
+                  <Text
                     style={[
-                      styles.metricChip,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.border,
-                      },
+                      styles.pillText,
+                      { color: isPriceUp ? colors.up : colors.down },
                     ]}
                   >
-                    <Text style={[styles.metricValue, { color: colors.text }]}>
-                      {metric.value}
-                    </Text>
-                    <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
-                      {metric.label}
-                    </Text>
-                  </View>
-                ))}
+                    {isPriceUp ? '▲' : '▼'}{' '}
+                    {overview.price.change >= 0 ? '+' : ''}
+                    {overview.price.change.toFixed(2)} (
+                    {formatSignedPercent(overview.price.change_percent)})
+                  </Text>
+                </View>
               </View>
-              <Text style={[styles.metricNote, { color: colors.textMuted }]}>
-                Chronological 80/20 split ({overview.metrics.train_samples} train / {overview.metrics.test_samples} test sessions)
-              </Text>
             </View>
 
-            {/* 4. Technical Indicators Grid */}
+            {/* 2. Technical Indicators Metric Grid (matching website's 10 cards) */}
             <View style={styles.sectionBlock}>
               <Text style={[styles.blockTitle, { color: colors.text }]}>
                 Technical Indicators ({overview.indicators.feature_count} Features)
@@ -311,40 +291,62 @@ export default function StockDetailScreen() {
               <View style={styles.indicatorsGrid}>
                 {[
                   {
-                    label: '5-Day SMA',
-                    value: formatPrice(overview.indicators.sma_5, currency),
-                  },
-                  {
-                    label: '10-Day SMA',
-                    value: formatPrice(overview.indicators.sma_10, currency),
-                  },
-                  {
-                    label: '5-Day EMA',
-                    value: formatPrice(overview.indicators.ema_5, currency),
-                  },
-                  {
-                    label: '20-Day EMA',
-                    value: formatPrice(overview.indicators.ema_20, currency),
-                  },
-                  {
-                    label: 'Session High',
-                    value: formatPrice(overview.indicators.session_high, currency),
-                  },
-                  {
-                    label: 'Session Low',
-                    value: formatPrice(overview.indicators.session_low, currency),
-                  },
-                  {
-                    label: 'Volume',
-                    value: formatVolume(overview.indicators.volume),
+                    label: 'Latest Close',
+                    value: formatPrice(overview.price.last, currency),
+                    sub: 'Last Session',
                   },
                   {
                     label: 'Daily Return',
                     value: `${overview.indicators.daily_return >= 0 ? '▲' : '▼'} ${formatSignedPercent(overview.indicators.daily_return)}`,
+                    sub: 'Session Change',
                     color:
                       overview.indicators.daily_return >= 0
                         ? colors.up
                         : colors.down,
+                  },
+                  {
+                    label: '5-Day SMA',
+                    value: formatPrice(overview.indicators.sma_5, currency),
+                    sub: 'Short-term Baseline',
+                  },
+                  {
+                    label: '10-Day SMA',
+                    value: formatPrice(overview.indicators.sma_10, currency),
+                    sub: 'Intermediate Trend',
+                  },
+                  {
+                    label: '5-Day EMA',
+                    value: formatPrice(overview.indicators.ema_5, currency),
+                    sub: 'Fast Momentum',
+                  },
+                  {
+                    label: '20-Day EMA',
+                    value: formatPrice(overview.indicators.ema_20, currency),
+                    sub: 'Trend Baseline',
+                  },
+                  {
+                    label: 'SMA Gap (5 - 10)',
+                    value: `${overview.indicators.sma_5 >= overview.indicators.sma_10 ? '+' : ''}${(overview.indicators.sma_5 - overview.indicators.sma_10).toFixed(2)}`,
+                    sub: 'SMA 5 − SMA 10',
+                  },
+                  {
+                    label: 'Intraday Spread',
+                    value: formatPrice(
+                      overview.indicators.session_high -
+                        overview.indicators.session_low,
+                      currency
+                    ),
+                    sub: 'High − Low',
+                  },
+                  {
+                    label: 'Volume',
+                    value: formatVolume(overview.indicators.volume),
+                    sub: 'Shares Traded',
+                  },
+                  {
+                    label: 'RSI (14-Day)',
+                    value: rsi14 !== null ? rsi14.toFixed(1) : '—',
+                    sub: 'Momentum Gauge',
                   },
                 ].map((chip) => (
                   <View
@@ -368,12 +370,15 @@ export default function StockDetailScreen() {
                     >
                       {chip.value}
                     </Text>
+                    <Text style={[styles.indicatorSub, { color: colors.textMuted }]}>
+                      {chip.sub}
+                    </Text>
                   </View>
                 ))}
               </View>
             </View>
 
-            {/* 5. Price & Volume Charts */}
+            {/* 3. Interactive Price & Volume Charts */}
             {history && (
               <PriceVolumeCharts
                 points={history.points}
@@ -384,7 +389,115 @@ export default function StockDetailScreen() {
               />
             )}
 
-            {/* 6. AI Market Summary & Trend Reasoning */}
+            {/* 4. Ensemble ML Predictor Card */}
+            {(() => {
+              const pred = overview.prediction;
+              const predUp = pred.direction === 'UP';
+              const predColor = predUp ? colors.up : colors.down;
+              const predBg = predUp ? colors.upSoft : colors.downSoft;
+              const total = Math.max(1, pred.n_trees);
+              const upPct = (pred.votes_up / total) * 100;
+              const downPct = (pred.votes_down / total) * 100;
+
+              return (
+                <View
+                  style={[
+                    styles.card,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.predHeader}>
+                    <Text style={[styles.cardTitle, { color: colors.text }]}>
+                      Ensemble ML Predictor
+                    </Text>
+                    <View
+                      style={[
+                        styles.treesBadge,
+                        { backgroundColor: colors.primarySoft },
+                      ]}
+                    >
+                      <Text style={[styles.treesBadgeText, { color: colors.brandCyan }]}>
+                        {pred.n_trees} Decision Trees
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.directionBanner,
+                      { backgroundColor: predBg, borderColor: predColor },
+                    ]}
+                  >
+                    <Text style={[styles.directionLabel, { color: colors.textSecondary }]}>
+                      Next-Session Predicted Trend
+                    </Text>
+                    <Text style={[styles.directionMain, { color: predColor }]}>
+                      {pred.direction} {predUp ? '↗' : '↘'} ({pred.confidence.toFixed(1)}%)
+                    </Text>
+                  </View>
+
+                  <View style={styles.voteBarWrap}>
+                    <View style={styles.voteLabelsRow}>
+                      <Text style={[styles.voteSideLabel, { color: colors.up }]}>
+                        {pred.votes_up} UP Trees
+                      </Text>
+                      <Text style={[styles.voteSideLabel, { color: colors.down }]}>
+                        {pred.votes_down} DOWN Trees
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.voteBarTrack,
+                        { backgroundColor: colors.down },
+                      ]}
+                    >
+                      <View
+                        style={{
+                          width: `${upPct}%`,
+                          height: '100%',
+                          backgroundColor: colors.up,
+                        }}
+                      />
+                    </View>
+                    <Text style={[styles.voteSub, { color: colors.textMuted }]}>
+                      {upPct.toFixed(0)}% UP vs {downPct.toFixed(0)}% DOWN · {pred.model}
+                    </Text>
+                  </View>
+
+                  <View style={styles.metricsRow}>
+                    {[
+                      { label: 'Accuracy', value: `${overview.metrics.accuracy.toFixed(1)}%` },
+                      { label: 'Precision', value: `${overview.metrics.precision.toFixed(1)}%` },
+                      { label: 'Recall', value: `${overview.metrics.recall.toFixed(1)}%` },
+                      { label: 'F1 Score', value: `${overview.metrics.f1.toFixed(1)}%` },
+                    ].map((metric) => (
+                      <View
+                        key={metric.label}
+                        style={[
+                          styles.metricChip,
+                          {
+                            backgroundColor: colors.surfaceElevated,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.metricValue, { color: colors.text }]}>
+                          {metric.value}
+                        </Text>
+                        <Text style={[styles.metricLabel, { color: colors.textMuted }]}>
+                          {metric.label}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                  <Text style={[styles.metricNote, { color: colors.textMuted }]}>
+                    Chronological 80/20 split ({overview.metrics.train_samples} train / {overview.metrics.test_samples} test sessions)
+                  </Text>
+                </View>
+              );
+            })()}
+
+            {/* 5. Explainable AI Market Summary Card */}
             {insight && (
               <View
                 style={[
@@ -394,9 +507,9 @@ export default function StockDetailScreen() {
               >
                 <View style={styles.insightHeader}>
                   <View style={styles.insightTitleRow}>
-                    <Ionicons name="sparkles" size={18} color={colors.primary} />
+                    <Ionicons name="sparkles" size={18} color={colors.brandCyan} />
                     <Text style={[styles.cardTitle, { color: colors.text }]}>
-                      AI Market Summary
+                      AI Market Explainer
                     </Text>
                   </View>
                   <View
@@ -405,31 +518,35 @@ export default function StockDetailScreen() {
                       { backgroundColor: colors.primarySoft },
                     ]}
                   >
-                    <Text style={[styles.geminiLabel, { color: colors.primary }]}>
+                    <Text style={[styles.geminiLabel, { color: colors.brandCyan }]}>
                       {insight.is_fallback
-                        ? 'Rule-based Fallback'
-                        : `Powered by Gemini (${insight.model_name || 'AI'})`}
+                        ? 'Rule-based fallback'
+                        : `Gemini (${insight.model_name || 'AI'})`}
                     </Text>
                   </View>
                 </View>
 
-                {/* Executive Takeaway */}
                 <View
                   style={[
                     styles.takeawayBox,
                     {
                       backgroundColor: colors.surfaceElevated,
-                      borderLeftColor: colors.primary,
+                      borderLeftColor: colors.brandCyan,
                     },
                   ]}
                 >
+                  <Text style={[styles.takeawayLabel, { color: colors.brandCyan }]}>
+                    EXECUTIVE TAKEAWAY
+                  </Text>
                   <Text style={[styles.takeawayText, { color: colors.text }]}>
                     {insight.executive_takeaway}
                   </Text>
                 </View>
 
-                {/* Explanation Paragraphs */}
-                <View style={{ gap: 10 }}>
+                <View style={styles.subSection}>
+                  <Text style={[styles.subHeading, { color: colors.text }]}>
+                    💡 Investor Translation
+                  </Text>
                   {insight.explanation_paragraphs.map((para, idx) => (
                     <Text
                       key={idx}
@@ -440,10 +557,26 @@ export default function StockDetailScreen() {
                   ))}
                 </View>
 
-                {/* Technical Drivers */}
+                <View
+                  style={[
+                    styles.tipBox,
+                    {
+                      backgroundColor: colors.primarySoft,
+                      borderColor: colors.brandCyan,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.tipTitle, { color: colors.brandCyan }]}>
+                    📐 Analyst Rule of Thumb
+                  </Text>
+                  <Text style={[styles.tipText, { color: colors.text }]}>
+                    {insight.analyst_rule_of_thumb}
+                  </Text>
+                </View>
+
                 <View style={styles.subSection}>
                   <Text style={[styles.subHeading, { color: colors.text }]}>
-                    Key Technical Drivers
+                    Primary Technical Drivers
                   </Text>
                   {insight.technical_drivers.map((driver) => {
                     const isPos = driver.sentiment === 'positive';
@@ -493,28 +626,9 @@ export default function StockDetailScreen() {
                   })}
                 </View>
 
-                {/* Analyst Rule of Thumb */}
-                <View
-                  style={[
-                    styles.tipBox,
-                    {
-                      backgroundColor: colors.primarySoft,
-                      borderColor: colors.primary,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.tipTitle, { color: colors.primary }]}>
-                    Analyst Rule of Thumb
-                  </Text>
-                  <Text style={[styles.tipText, { color: colors.text }]}>
-                    {insight.analyst_rule_of_thumb}
-                  </Text>
-                </View>
-
-                {/* Risk Watchouts */}
                 <View style={styles.subSection}>
                   <Text style={[styles.subHeading, { color: colors.text }]}>
-                    Risk Watchouts
+                    ⚠️ Risk Watchouts
                   </Text>
                   {insight.risk_watchouts.map((risk, idx) => (
                     <View key={idx} style={styles.riskRow}>
@@ -534,7 +648,121 @@ export default function StockDetailScreen() {
               </View>
             )}
 
-            {/* 7. Disclaimer */}
+            {/* 6. Historical Feature Matrix Table */}
+            {matrixRows.length > 0 && (
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <View style={styles.matrixHeader}>
+                  <Text style={[styles.cardTitle, { color: colors.text }]}>
+                    Historical Feature Matrix
+                  </Text>
+                  <View style={styles.filterGroup}>
+                    {(['ALL', 'UP', 'DOWN'] as MatrixFilter[]).map((flt) => {
+                      const active = flt === matrixFilter;
+                      return (
+                        <Pressable
+                          key={flt}
+                          onPress={() => setMatrixFilter(flt)}
+                          style={[
+                            styles.filterChip,
+                            {
+                              backgroundColor: active
+                                ? colors.brandCyan
+                                : colors.surfaceElevated,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.filterText,
+                              { color: active ? '#FFFFFF' : colors.textSecondary },
+                            ]}
+                          >
+                            {flt}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <ScrollView horizontal showsHorizontalScrollIndicator>
+                  <View>
+                    <View
+                      style={[
+                        styles.tableRow,
+                        styles.tableHead,
+                        { borderBottomColor: colors.border },
+                      ]}
+                    >
+                      <Text style={[styles.colDate, styles.headCell, { color: colors.textMuted }]}>Date</Text>
+                      <Text style={[styles.colNum, styles.headCell, { color: colors.textMuted }]}>Close</Text>
+                      <Text style={[styles.colNum, styles.headCell, { color: colors.textMuted }]}>Ret %</Text>
+                      <Text style={[styles.colNum, styles.headCell, { color: colors.textMuted }]}>SMA 5</Text>
+                      <Text style={[styles.colNum, styles.headCell, { color: colors.textMuted }]}>SMA 10</Text>
+                      <Text style={[styles.colNum, styles.headCell, { color: colors.textMuted }]}>EMA 5</Text>
+                      <Text style={[styles.colNum, styles.headCell, { color: colors.textMuted }]}>EMA 20</Text>
+                      <Text style={[styles.colDir, styles.headCell, { color: colors.textMuted }]}>Session</Text>
+                    </View>
+                    {matrixRows.map((row) => (
+                      <View
+                        key={row.date}
+                        style={[
+                          styles.tableRow,
+                          { borderBottomColor: colors.border },
+                        ]}
+                      >
+                        <Text style={[styles.colDate, styles.bodyCell, { color: colors.text }]}>
+                          {row.date}
+                        </Text>
+                        <Text style={[styles.colNum, styles.bodyCell, { color: colors.text }]}>
+                          {row.close.toFixed(1)}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.colNum,
+                            styles.bodyCell,
+                            { color: row.ret >= 0 ? colors.up : colors.down },
+                          ]}
+                        >
+                          {formatSignedPercent(row.ret)}
+                        </Text>
+                        <Text style={[styles.colNum, styles.bodyCell, { color: colors.textSecondary }]}>
+                          {row.sma_5 !== null ? row.sma_5.toFixed(1) : '—'}
+                        </Text>
+                        <Text style={[styles.colNum, styles.bodyCell, { color: colors.textSecondary }]}>
+                          {row.sma_10 !== null ? row.sma_10.toFixed(1) : '—'}
+                        </Text>
+                        <Text style={[styles.colNum, styles.bodyCell, { color: colors.textSecondary }]}>
+                          {row.ema_5 !== null ? row.ema_5.toFixed(1) : '—'}
+                        </Text>
+                        <Text style={[styles.colNum, styles.bodyCell, { color: colors.textSecondary }]}>
+                          {row.ema_20 !== null ? row.ema_20.toFixed(1) : '—'}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.colDir,
+                            styles.bodyCell,
+                            {
+                              color: row.target === 'UP' ? colors.up : colors.down,
+                              fontWeight: '800',
+                            },
+                          ]}
+                        >
+                          {row.target}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            )}
+
+            {/* 7. Mandatory Disclaimer */}
             <View
               style={[
                 styles.disclaimerBox,
@@ -550,7 +778,7 @@ export default function StockDetailScreen() {
                 color={colors.textMuted}
               />
               <Text style={[styles.disclaimerText, { color: colors.textSecondary }]}>
-                Educational tool only. Not financial advice. Predictions are statistical estimates from historical price patterns and may be wrong.
+                Educational tool only. Not financial advice. Predictions are probabilistic ML estimates from historical price patterns and may be wrong.
               </Text>
             </View>
           </View>
@@ -574,6 +802,20 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 16,
   },
+  backBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  backText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
   card: {
     borderRadius: 16,
     borderWidth: 1,
@@ -586,57 +828,96 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
+  titleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  avatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+  },
   companyName: {
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: '800',
   },
   tickerSub: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '600',
   },
   sessionSub: {
-    fontSize: 12,
+    fontSize: 11.5,
+  },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
   },
   bigPrice: {
-    fontSize: 22,
-    fontWeight: '800',
+    fontSize: 26,
+    fontWeight: '900',
   },
   pill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
   },
   pillText: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '700',
   },
   predHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
-  sectionLabel: {
-    fontSize: 11,
+  treesBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  treesBadgeText: {
+    fontSize: 11.5,
     fontWeight: '700',
-    letterSpacing: 0.5,
   },
-  confText: {
-    marginTop: 4,
-    fontSize: 21,
-    fontWeight: '800',
-  },
-  directionBadge: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+  directionBanner: {
     borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    alignItems: 'center',
+    gap: 4,
   },
-  directionText: {
-    fontSize: 20,
+  directionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  directionMain: {
+    fontSize: 22,
     fontWeight: '900',
   },
   voteBarWrap: {
-    gap: 8,
+    gap: 6,
+  },
+  voteLabelsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  voteSideLabel: {
+    fontSize: 13,
+    fontWeight: '800',
   },
   voteBarTrack: {
     height: 10,
@@ -644,16 +925,15 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     flexDirection: 'row',
   },
-  voteLabel: {
-    fontSize: 13.5,
-    fontWeight: '600',
+  voteSub: {
+    fontSize: 12,
   },
   sectionBlock: {
     gap: 10,
   },
   blockTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   metricsRow: {
     flexDirection: 'row',
@@ -661,19 +941,19 @@ const styles = StyleSheet.create({
   },
   metricChip: {
     flex: 1,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingVertical: 11,
+    paddingVertical: 10,
     paddingHorizontal: 6,
     alignItems: 'center',
-    gap: 3,
+    gap: 2,
   },
   metricValue: {
-    fontSize: 15.5,
+    fontSize: 15,
     fontWeight: '800',
   },
   metricLabel: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '600',
   },
   metricNote: {
@@ -690,15 +970,18 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     padding: 12,
-    gap: 4,
+    gap: 3,
   },
   indicatorLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   indicatorValue: {
     fontSize: 15.5,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  indicatorSub: {
+    fontSize: 11,
   },
   insightHeader: {
     flexDirection: 'row',
@@ -714,7 +997,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontSize: 16.5,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   geminiBadge: {
     paddingHorizontal: 10,
@@ -729,6 +1012,12 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderRadius: 10,
     padding: 12,
+    gap: 4,
+  },
+  takeawayLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   takeawayText: {
     fontSize: 14.5,
@@ -736,12 +1025,11 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   insightText: {
-    fontSize: 14.5,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 21,
   },
   subSection: {
     gap: 8,
-    marginTop: 4,
   },
   subHeading: {
     fontSize: 14.5,
@@ -787,7 +1075,6 @@ const styles = StyleSheet.create({
   tipTitle: {
     fontSize: 12.5,
     fontWeight: '800',
-    textTransform: 'uppercase',
   },
   tipText: {
     fontSize: 13.5,
@@ -810,6 +1097,54 @@ const styles = StyleSheet.create({
   },
   sessionsNote: {
     fontSize: 12,
+  },
+  matrixHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterGroup: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  filterText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    paddingVertical: 8,
+  },
+  tableHead: {
+    paddingBottom: 6,
+  },
+  headCell: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  bodyCell: {
+    fontSize: 12,
+  },
+  colDate: {
+    width: 90,
+  },
+  colNum: {
+    width: 68,
+    textAlign: 'right',
+    paddingRight: 8,
+  },
+  colDir: {
+    width: 58,
+    textAlign: 'center',
   },
   disclaimerBox: {
     borderRadius: 14,
