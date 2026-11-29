@@ -85,7 +85,7 @@ const POPULAR_STOCKS = {
   },
   "Tata Motors": {
     name: "Tata Motors Limited",
-    ticker: "TATAMOTORS.NS",
+    ticker: "TMPV.NS",
     exchange: "NSE",
     currency: "₹",
     sector: "Automotive",
@@ -142,7 +142,7 @@ const POPULAR_STOCKS = {
   },
   "HBL Power": {
     name: "HBL Power Systems Ltd",
-    ticker: "HBLPOWER.NS",
+    ticker: "HBLENGINE.NS",
     exchange: "NSE",
     currency: "₹",
     sector: "Electricals & Railways",
@@ -241,6 +241,9 @@ const POPULAR_STOCKS = {
 let currentStockKey = "Reliance";
 let currentFilter = "ALL";
 let chartData = [];
+let currentRequestId = 0;
+let historyRequestId = 0;
+let backendStocks = [];
 let overlaySettings = {
   sma5: true,
   sma10: true,
@@ -440,6 +443,7 @@ function selectStock(stockKey) {
 // --- 4. GEMINI EXPLAINABLE INSIGHTS GENERATION ---
 function renderGeminiInsights(stock, latest) {
   const isBullish = stock.direction === "UP";
+  document.getElementById("insightSource").textContent = "Demo insight";
   
   const takeaway = isBullish
     ? `Strong bullish momentum supported by a positive 5-Day/20-Day EMA golden alignment and high institutional volume (${latest.volRatio}x average). Next session projection is UP with ${stock.upVotes}/50 decision tree consensus.`
@@ -569,15 +573,16 @@ function renderFeatureTable() {
     const tr = document.createElement("tr");
     const isUp = row.target === "UP";
     const retColor = row.returnPct >= 0 ? "var(--up-color)" : "var(--down-color)";
+    const showPrice = value => value == null ? "—" : `${currency}${Number(value).toFixed(2)}`;
     
     tr.innerHTML = `
       <td>${row.date}</td>
       <td><strong>${currency}${row.close.toFixed(2)}</strong></td>
-      <td style="color:${retColor}">${row.returnPct >= 0 ? '+' : ''}${row.returnPct}%</td>
-      <td>${currency}${row.sma5.toFixed(2)}</td>
-      <td>${currency}${row.sma10.toFixed(2)}</td>
-      <td>${currency}${row.ema5.toFixed(2)}</td>
-      <td>${currency}${row.ema20.toFixed(2)}</td>
+      <td style="color:${retColor}">${row.returnPct == null ? "—" : `${row.returnPct >= 0 ? "+" : ""}${row.returnPct}%`}</td>
+      <td>${showPrice(row.sma5)}</td>
+      <td>${showPrice(row.sma10)}</td>
+      <td>${showPrice(row.ema5)}</td>
+      <td>${showPrice(row.ema20)}</td>
       <td>${currency}${row.spread.toFixed(2)}</td>
       <td>${row.volRatio.toFixed(2)}x</td>
       <td><span class="target-badge ${isUp ? 'up' : 'down'}">${row.target}</span></td>
@@ -657,11 +662,9 @@ function renderChart() {
   
   // Timeframe slice
   let sliceCount = 25;
-  if (currentTimeframe === "1D") sliceCount = 10;
-  else if (currentTimeframe === "5D") sliceCount = 15;
-  else if (currentTimeframe === "1M") sliceCount = 22;
-  else if (currentTimeframe === "6M") sliceCount = 35;
-  else if (currentTimeframe === "1Y" || currentTimeframe === "ALL") sliceCount = chartData.length;
+  if (currentTimeframe === "1M") sliceCount = 21;
+  else if (currentTimeframe === "2M") sliceCount = 42;
+  else if (currentTimeframe === "ALL") sliceCount = chartData.length;
   
   const visibleData = chartData.slice(-sliceCount);
   const n = visibleData.length;
@@ -683,10 +686,10 @@ function renderChart() {
   visibleData.forEach(d => {
     if (d.low < minPrice) minPrice = d.low;
     if (d.high > maxPrice) maxPrice = d.high;
-    if (overlaySettings.sma5 && d.sma5 < minPrice) minPrice = d.sma5;
-    if (overlaySettings.sma5 && d.sma5 > maxPrice) maxPrice = d.sma5;
-    if (overlaySettings.ema20 && d.ema20 < minPrice) minPrice = d.ema20;
-    if (overlaySettings.ema20 && d.ema20 > maxPrice) maxPrice = d.ema20;
+    if (overlaySettings.sma5 && d.sma5 != null && d.sma5 < minPrice) minPrice = d.sma5;
+    if (overlaySettings.sma5 && d.sma5 != null && d.sma5 > maxPrice) maxPrice = d.sma5;
+    if (overlaySettings.ema20 && d.ema20 != null && d.ema20 < minPrice) minPrice = d.ema20;
+    if (overlaySettings.ema20 && d.ema20 != null && d.ema20 > maxPrice) maxPrice = d.ema20;
     if (d.volume > maxVolume) maxVolume = d.volume;
   });
   
@@ -767,7 +770,7 @@ function renderChart() {
     
     visibleData.forEach((d, i) => {
       const val = d[key];
-      if (val === undefined || isNaN(val)) return;
+      if (val == null || !Number.isFinite(val)) return;
       const x = paddingLeft + i * candleStep + candleStep / 2;
       const y = paddingTop + chartHeight - ((val - minPrice) / priceRange) * chartHeight;
       if (!started) {
@@ -793,20 +796,37 @@ function setupSearch() {
   const searchInput = document.getElementById("stockSearchInput");
   const dropdown = document.getElementById("searchDropdown");
   if (!searchInput || !dropdown) return;
+  let searchRequestId = 0;
   
-  searchInput.addEventListener("input", (e) => {
+  searchInput.addEventListener("input", async (e) => {
     const query = e.target.value.trim().toLowerCase();
+    const requestId = ++searchRequestId;
     if (!query) {
       dropdown.classList.remove("active");
       return;
     }
+    await new Promise(resolve => setTimeout(resolve, 180));
+    if (requestId !== searchRequestId) return;
     
-    const matches = Object.keys(POPULAR_STOCKS).filter(k => {
+    let matches;
+    if (typeof TrendWiseAPI !== "undefined") {
+      try {
+        const results = await TrendWiseAPI.searchStocks(query);
+        if (requestId !== searchRequestId) return;
+        matches = results
+          .map(item => Object.keys(POPULAR_STOCKS).find(key => POPULAR_STOCKS[key].ticker === item.ticker))
+          .filter(Boolean);
+      } catch {
+        matches = null;
+      }
+    }
+    if (!matches) matches = Object.keys(POPULAR_STOCKS).filter(k => {
       const stock = POPULAR_STOCKS[k];
       return k.toLowerCase().includes(query) ||
              stock.name.toLowerCase().includes(query) ||
              stock.ticker.toLowerCase().includes(query);
     });
+    if (requestId !== searchRequestId) return;
     
     if (matches.length === 0) {
       dropdown.innerHTML = `<div style="padding:1rem; text-align:center; color:var(--text-muted); font-size:0.88rem;">No stock found for "${query}"</div>`;
@@ -822,7 +842,7 @@ function setupSearch() {
             <span class="dropdown-name">${s.name} (${k})</span>
             <span class="dropdown-ticker">${s.ticker} • ${s.exchange}</span>
           </div>
-          <span class="dropdown-badge">${s.currency}${s.basePrice.toLocaleString()}</span>
+          <span class="dropdown-badge">${s.exchange}</span>
         </div>
       `;
     }).join("");
@@ -968,66 +988,252 @@ function openStockDetails(stockKey) {
   document.getElementById("navScreens")?.classList.remove("active");
   document.getElementById("navLinks")?.classList.remove("mobile-open");
 
+  const requestId = ++currentRequestId;
+  historyRequestId += 1;
   selectStock(stockKey);
+  setBackendStatus("loading", "Loading live market data...");
   requestAnimationFrame(() => renderChart());
   window.scrollTo({ top: 0, behavior: "smooth" });
 
-  // Sync with FastAPI backend if running (non-blocking, updates cards with live ML output)
   const stock = POPULAR_STOCKS[stockKey];
-  if (stock && typeof TrendWiseAPI !== "undefined") {
-    TrendWiseAPI.getPrediction(stock.ticker, user.name).then((data) => {
-      if (data && currentStockKey === stockKey) {
-        applyBackendPrediction(stock, data);
-      }
-    });
+  if (stock && typeof TrendWiseAPI !== "undefined") loadBackendData(stockKey, requestId);
+}
+
+function setBackendStatus(state, message) {
+  const status = document.getElementById("backendStatus");
+  if (!status) return;
+  status.className = `backend-status ${state}`;
+  status.textContent = message;
+}
+
+function syncStockDirectory(stocks) {
+  backendStocks = stocks;
+  stocks.forEach(item => {
+    const stock = Object.values(POPULAR_STOCKS).find(candidate => candidate.ticker === item.ticker);
+    if (!stock) return;
+    stock.name = item.name;
+    stock.exchange = item.exchange;
+    stock.sector = item.sector;
+    stock.currency = item.currency_symbol;
+  });
+}
+
+function historyToChartData(history, prediction) {
+  const points = history.points;
+  return points.map((point, index) => {
+    const previous = points[index - 1];
+    const volumeWindow = points.slice(Math.max(0, index - 19), index + 1);
+    const averageVolume = volumeWindow.reduce((sum, item) => sum + item.volume, 0) / volumeWindow.length;
+    const target = points[index + 1]
+      ? (points[index + 1].close > point.close ? "UP" : "DOWN")
+      : prediction;
+    return {
+      date: point.date,
+      open: point.open,
+      high: point.high,
+      low: point.low,
+      close: point.close,
+      volume: point.volume,
+      returnPct: previous ? Number((((point.close - previous.close) / previous.close) * 100).toFixed(2)) : null,
+      spread: Number((point.high - point.low).toFixed(2)),
+      sma5: point.sma_5,
+      sma10: point.sma_10,
+      smaGap: point.sma_5 == null || point.sma_10 == null ? null : Number((point.sma_5 - point.sma_10).toFixed(2)),
+      ema5: point.ema_5,
+      ema20: point.ema_20,
+      volRatio: averageVolume ? Number((point.volume / averageVolume).toFixed(2)) : 0,
+      target,
+    };
+  });
+}
+
+function updateRSIFromHistory(points) {
+  const recent = points.slice(-15);
+  if (recent.length < 2) return;
+  let gains = 0;
+  let losses = 0;
+  for (let index = 1; index < recent.length; index += 1) {
+    const change = recent[index].close - recent[index - 1].close;
+    if (change > 0) gains += change;
+    else losses -= change;
+  }
+  const periods = recent.length - 1;
+  const averageGain = gains / periods;
+  const averageLoss = losses / periods;
+  const rsi = averageLoss === 0
+    ? (averageGain === 0 ? 50 : 100)
+    : 100 - 100 / (1 + averageGain / averageLoss);
+  document.getElementById("metricRSI").textContent = rsi.toFixed(1);
+}
+
+function renderBackendFeatureImportance(features) {
+  const container = document.querySelector(".fi-list");
+  if (!container || !Array.isArray(features)) return;
+  const labels = {
+    volume: "Volume",
+    sma_5: "SMA 5",
+    sma_10: "SMA 10",
+    ema_5: "EMA 5",
+    ema_20: "EMA 20",
+    daily_return: "Daily Return",
+    hl_spread: "High-Low Spread",
+    sma_diff: "SMA Gap (5-10)",
+    volume_ratio: "Volume Ratio",
+  };
+  const maxImportance = Math.max(...features.map(item => item.importance), 0);
+  container.replaceChildren();
+  features.forEach(item => {
+    const row = document.createElement("div");
+    row.className = "fi-item";
+    const name = document.createElement("span");
+    name.className = "fi-name";
+    name.textContent = labels[item.feature] || item.feature;
+    const wrapper = document.createElement("div");
+    wrapper.className = "fi-bar-wrap";
+    const bar = document.createElement("div");
+    bar.className = "fi-bar";
+    bar.style.width = `${maxImportance ? (item.importance / maxImportance) * 100 : 0}%`;
+    wrapper.appendChild(bar);
+    const value = document.createElement("span");
+    value.className = "fi-val";
+    value.textContent = `${(item.importance * 100).toFixed(1)}%`;
+    row.append(name, wrapper, value);
+    container.appendChild(row);
+  });
+}
+
+function applyBackendOverview(stock, data) {
+  const currency = data.currency_symbol;
+  const price = data.price;
+  const indicators = data.indicators;
+  const prediction = data.prediction;
+  const metrics = data.metrics;
+  const positive = price.change >= 0;
+
+  stock.name = data.name;
+  stock.exchange = data.exchange;
+  stock.sector = data.sector;
+  stock.currency = currency;
+  stock.direction = prediction.direction;
+  stock.upVotes = prediction.votes_up;
+  stock.downVotes = prediction.votes_down;
+  stock.accuracy = `${metrics.accuracy}%`;
+  stock.precision = `${metrics.precision}%`;
+  stock.recall = `${metrics.recall}%`;
+  stock.f1 = `${metrics.f1}%`;
+
+  document.getElementById("stockTitle").textContent = data.name;
+  document.getElementById("stockTicker").textContent = `${data.ticker} • ${data.exchange} • ${data.sector}`;
+  document.getElementById("currentPrice").textContent = `${currency}${price.last.toLocaleString()}`;
+  const changeBadge = document.getElementById("priceChangeBadge");
+  changeBadge.className = `price-change-badge ${positive ? "up" : "down"}`;
+  changeBadge.textContent = `${positive ? "▲" : "▼"} ${positive ? "+" : ""}${price.change.toFixed(2)} (${positive ? "+" : ""}${price.change_percent.toFixed(2)}%)`;
+
+  document.getElementById("metricClose").textContent = `${currency}${price.last.toFixed(2)}`;
+  const returnEl = document.getElementById("metricReturn");
+  returnEl.textContent = `${indicators.daily_return >= 0 ? "+" : ""}${indicators.daily_return.toFixed(2)}%`;
+  returnEl.style.color = indicators.daily_return >= 0 ? "var(--up-color)" : "var(--down-color)";
+  document.getElementById("metricSMA5").textContent = `${currency}${indicators.sma_5.toFixed(2)}`;
+  document.getElementById("metricSMA10").textContent = `${currency}${indicators.sma_10.toFixed(2)}`;
+  document.getElementById("metricEMA5").textContent = `${currency}${indicators.ema_5.toFixed(2)}`;
+  document.getElementById("metricEMA20").textContent = `${currency}${indicators.ema_20.toFixed(2)}`;
+  document.getElementById("metricSMAGap").textContent = `${indicators.sma_5 >= indicators.sma_10 ? "+" : ""}${(indicators.sma_5 - indicators.sma_10).toFixed(2)}`;
+  document.getElementById("metricSpread").textContent = `${currency}${(indicators.session_high - indicators.session_low).toFixed(2)}`;
+
+  const banner = document.getElementById("directionBanner");
+  const mainDirection = document.getElementById("directionMain");
+  const isUp = prediction.direction === "UP";
+  banner.className = `direction-banner ${isUp ? "up" : "down"}`;
+  mainDirection.className = `direction-main ${isUp ? "up" : "down"}`;
+  mainDirection.textContent = `${prediction.direction} ${isUp ? "↗" : "↘"} (${prediction.confidence.toFixed(1)}%)`;
+  document.getElementById("voteLabelUp").textContent = `${prediction.votes_up} UP Trees`;
+  document.getElementById("voteLabelDown").textContent = `${prediction.votes_down} DOWN Trees`;
+  document.getElementById("voteBarFill").style.width = `${(prediction.votes_up / prediction.n_trees) * 100}%`;
+  document.querySelector(".badge-tag").textContent = `${prediction.n_trees} Decision Trees`;
+  document.getElementById("modelAccuracy").textContent = `${metrics.accuracy}%`;
+  document.getElementById("modelPrecision").textContent = `${metrics.precision}%`;
+  document.getElementById("modelRecall").textContent = `${metrics.recall}%`;
+  document.getElementById("modelF1").textContent = `${metrics.f1}%`;
+  renderBackendFeatureImportance(prediction.feature_importance);
+}
+
+function applyBackendInsight(insight) {
+  document.getElementById("insightSource").textContent =
+    insight.source === "gemini" ? "Gemini" : "Rule-based fallback";
+  document.getElementById("execTakeawayText").textContent = insight.executive_takeaway;
+  document.getElementById("investorTranslation").textContent = insight.explanation_paragraphs.join(" ");
+  document.getElementById("analystRule").textContent = insight.analyst_rule_of_thumb;
+
+  const drivers = document.getElementById("technicalDrivers");
+  drivers.replaceChildren();
+  insight.technical_drivers.forEach(driver => {
+    const item = document.createElement("div");
+    item.className = "driver-tag-item";
+    const title = document.createElement("span");
+    title.textContent = driver.title;
+    const sentiment = document.createElement("span");
+    sentiment.className = `driver-pill ${driver.sentiment === "positive" ? "bullish" : driver.sentiment === "negative" ? "bearish" : "neutral"}`;
+    sentiment.textContent = driver.sentiment;
+    const description = document.createElement("span");
+    description.textContent = driver.description;
+    item.append(title, sentiment, description);
+    drivers.appendChild(item);
+  });
+
+  const risks = document.getElementById("riskWatchouts");
+  risks.replaceChildren();
+  insight.risk_watchouts.forEach(watchout => {
+    const item = document.createElement("li");
+    item.textContent = watchout;
+    risks.appendChild(item);
+  });
+}
+
+async function loadBackendData(stockKey, requestId) {
+  const stock = POPULAR_STOCKS[stockKey];
+  const requestedHistoryId = ++historyRequestId;
+  const requests = await Promise.allSettled([
+    TrendWiseAPI.getOverview(stock.ticker),
+    TrendWiseAPI.getHistory(stock.ticker, currentTimeframe),
+    TrendWiseAPI.getInsight(stock.ticker),
+  ]);
+  if (requestId !== currentRequestId || currentStockKey !== stockKey) return;
+
+  const failures = [];
+  if (requests[0].status === "fulfilled") applyBackendOverview(stock, requests[0].value);
+  else failures.push(requests[0].reason.message);
+  if (requests[1].status === "fulfilled" && requestedHistoryId === historyRequestId) {
+    chartData = historyToChartData(requests[1].value, stock.direction);
+    updateRSIFromHistory(requests[1].value.points);
+    renderFeatureTable();
+    renderChart();
+  } else if (requests[1].status === "rejected") failures.push(requests[1].reason.message);
+  if (requests[2].status === "fulfilled") applyBackendInsight(requests[2].value);
+  else failures.push(requests[2].reason.message);
+
+  if (failures.length === 0) {
+    setBackendStatus("online", `Live data • ${stock.ticker} • ${requests[0].value.latest_session} • ${requests[0].value.data_label}`);
+  } else if (failures.length < requests.length) {
+    setBackendStatus("partial", `Some live data could not be loaded: ${failures.join(" ")}`);
+  } else {
+    setBackendStatus("offline", `Backend unavailable; showing demo data. ${failures[0]}`);
   }
 }
 
-function applyBackendPrediction(stock, data) {
-  if (data.indicators) {
-    const ind = data.indicators;
-    const c = stock.currency || "₹";
-    if (ind.close !== undefined) {
-      document.getElementById("currentPrice").textContent = `${c}${Number(ind.close).toLocaleString()}`;
-      document.getElementById("metricClose").textContent = `${c}${Number(ind.close).toFixed(2)}`;
+async function loadHistoryForCurrentStock(timeframe, stockKey, requestId) {
+  if (typeof TrendWiseAPI === "undefined") return;
+  const requestedHistoryId = ++historyRequestId;
+  try {
+    const history = await TrendWiseAPI.getHistory(POPULAR_STOCKS[stockKey].ticker, timeframe);
+    if (requestId !== currentRequestId || currentStockKey !== stockKey || requestedHistoryId !== historyRequestId) return;
+    chartData = historyToChartData(history, POPULAR_STOCKS[stockKey].direction);
+    updateRSIFromHistory(history.points);
+    renderFeatureTable();
+    renderChart();
+  } catch (error) {
+    if (requestId === currentRequestId && currentStockKey === stockKey && requestedHistoryId === historyRequestId) {
+      setBackendStatus("partial", `Could not load ${timeframe} history: ${error.message}`);
     }
-    if (ind.daily_return !== undefined) {
-      const retEl = document.getElementById("metricReturn");
-      retEl.textContent = `${ind.daily_return >= 0 ? "+" : ""}${ind.daily_return}%`;
-      retEl.style.color = ind.daily_return >= 0 ? "var(--up-color)" : "var(--down-color)";
-    }
-    if (ind.sma_5 !== undefined) document.getElementById("metricSMA5").textContent = `${c}${Number(ind.sma_5).toFixed(2)}`;
-    if (ind.sma_10 !== undefined) document.getElementById("metricSMA10").textContent = `${c}${Number(ind.sma_10).toFixed(2)}`;
-    if (ind.ema_5 !== undefined) document.getElementById("metricEMA5").textContent = `${c}${Number(ind.ema_5).toFixed(2)}`;
-    if (ind.ema_20 !== undefined) document.getElementById("metricEMA20").textContent = `${c}${Number(ind.ema_20).toFixed(2)}`;
-    if (ind.sma_diff !== undefined) document.getElementById("metricSMAGap").textContent = `${ind.sma_diff >= 0 ? "+" : ""}${Number(ind.sma_diff).toFixed(2)}`;
-    if (ind.hl_spread !== undefined) document.getElementById("metricSpread").textContent = `${c}${Number(ind.hl_spread).toFixed(2)}`;
-    if (ind.volume_ratio !== undefined) document.getElementById("metricVolRatio").textContent = `${Number(ind.volume_ratio).toFixed(2)}x`;
-  }
-
-  if (data.direction && data.confidence !== undefined) {
-    const isUp = data.direction === "UP";
-    const dirBanner = document.getElementById("directionBanner");
-    const dirMain = document.getElementById("directionMain");
-    if (dirBanner && dirMain) {
-      dirBanner.className = `direction-banner ${isUp ? "up" : "down"}`;
-      dirMain.className = `direction-main ${isUp ? "up" : "down"}`;
-      dirMain.innerHTML = `${isUp ? "UP ↗" : "DOWN ↘"} <span style="font-size:1.1rem; font-weight:600">(${Number(data.confidence).toFixed(1)}%)</span>`;
-    }
-  }
-
-  if (data.up_votes !== undefined && data.down_votes !== undefined) {
-    const total = data.total_trees || data.up_votes + data.down_votes || 50;
-    document.getElementById("voteLabelUp").textContent = `${data.up_votes} UP Trees`;
-    document.getElementById("voteLabelDown").textContent = `${data.down_votes} DOWN Trees`;
-    document.getElementById("voteBarFill").style.width = `${(data.up_votes / total) * 100}%`;
-  }
-
-  if (data.metrics) {
-    if (data.metrics.accuracy !== undefined) document.getElementById("modelAccuracy").textContent = `${data.metrics.accuracy}%`;
-    if (data.metrics.precision !== undefined) document.getElementById("modelPrecision").textContent = `${data.metrics.precision}%`;
-    if (data.metrics.recall !== undefined) document.getElementById("modelRecall").textContent = `${data.metrics.recall}%`;
-    if (data.metrics.f1 !== undefined) document.getElementById("modelF1").textContent = `${data.metrics.f1}%`;
   }
 }
 
@@ -1091,9 +1297,6 @@ function initUserAuth() {
       if (!name || !contact) return;
       const user = { name, contact, exp, timestamp: new Date().toISOString() };
       localStorage.setItem("trendwise-user", JSON.stringify(user));
-      if (typeof TrendWiseAPI !== "undefined") {
-        TrendWiseAPI.saveUser(user);
-      }
       welcomeForm.reset();
       showHomePage();
     });
@@ -1129,9 +1332,6 @@ function initUserAuth() {
       if (!name) return;
       const user = { name, contact, exp, timestamp: new Date().toISOString() };
       localStorage.setItem("trendwise-user", JSON.stringify(user));
-      if (typeof TrendWiseAPI !== "undefined") {
-        TrendWiseAPI.saveUser(user);
-      }
 
       updateNavAuthVisibility(true, user);
       modal.classList.remove("active");
@@ -1234,6 +1434,11 @@ window.switchToStock = function(stockKey) {
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
   setupSearch();
+  if (typeof TrendWiseAPI !== "undefined") {
+    TrendWiseAPI.getStocks().then(syncStockDirectory).catch(error => {
+      console.warn(`Could not load the stock directory: ${error.message}`);
+    });
+  }
   initUserAuth();
   initNavigation();
   
@@ -1253,7 +1458,7 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".tf-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
       currentTimeframe = btn.dataset.tf;
-      renderChart();
+      loadHistoryForCurrentStock(currentTimeframe, currentStockKey, currentRequestId);
     });
   });
   

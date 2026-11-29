@@ -1644,6 +1644,36 @@ body {
   border-bottom: none;
 }
 
+.backend-status {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.backend-status.online {
+  border-color: var(--up-color);
+  color: var(--up-color);
+}
+
+.backend-status.partial,
+.backend-status.offline {
+  border-color: var(--down-color);
+  color: var(--down-color);
+}
+
+.ai-source-tag {
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius-full);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 /* Mobile Responsiveness */
 @media (max-width: 1024px) {
   .dashboard-main-row {
