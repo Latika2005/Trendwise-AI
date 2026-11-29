@@ -972,10 +972,62 @@ function openStockDetails(stockKey) {
   requestAnimationFrame(() => renderChart());
   window.scrollTo({ top: 0, behavior: "smooth" });
 
-  // Sync with FastAPI backend if running (non-blocking)
+  // Sync with FastAPI backend if running (non-blocking, updates cards with live ML output)
   const stock = POPULAR_STOCKS[stockKey];
   if (stock && typeof TrendWiseAPI !== "undefined") {
-    TrendWiseAPI.getPrediction(stock.ticker, user.name);
+    TrendWiseAPI.getPrediction(stock.ticker, user.name).then((data) => {
+      if (data && currentStockKey === stockKey) {
+        applyBackendPrediction(stock, data);
+      }
+    });
+  }
+}
+
+function applyBackendPrediction(stock, data) {
+  if (data.indicators) {
+    const ind = data.indicators;
+    const c = stock.currency || "₹";
+    if (ind.close !== undefined) {
+      document.getElementById("currentPrice").textContent = `${c}${Number(ind.close).toLocaleString()}`;
+      document.getElementById("metricClose").textContent = `${c}${Number(ind.close).toFixed(2)}`;
+    }
+    if (ind.daily_return !== undefined) {
+      const retEl = document.getElementById("metricReturn");
+      retEl.textContent = `${ind.daily_return >= 0 ? "+" : ""}${ind.daily_return}%`;
+      retEl.style.color = ind.daily_return >= 0 ? "var(--up-color)" : "var(--down-color)";
+    }
+    if (ind.sma_5 !== undefined) document.getElementById("metricSMA5").textContent = `${c}${Number(ind.sma_5).toFixed(2)}`;
+    if (ind.sma_10 !== undefined) document.getElementById("metricSMA10").textContent = `${c}${Number(ind.sma_10).toFixed(2)}`;
+    if (ind.ema_5 !== undefined) document.getElementById("metricEMA5").textContent = `${c}${Number(ind.ema_5).toFixed(2)}`;
+    if (ind.ema_20 !== undefined) document.getElementById("metricEMA20").textContent = `${c}${Number(ind.ema_20).toFixed(2)}`;
+    if (ind.sma_diff !== undefined) document.getElementById("metricSMAGap").textContent = `${ind.sma_diff >= 0 ? "+" : ""}${Number(ind.sma_diff).toFixed(2)}`;
+    if (ind.hl_spread !== undefined) document.getElementById("metricSpread").textContent = `${c}${Number(ind.hl_spread).toFixed(2)}`;
+    if (ind.volume_ratio !== undefined) document.getElementById("metricVolRatio").textContent = `${Number(ind.volume_ratio).toFixed(2)}x`;
+  }
+
+  if (data.direction && data.confidence !== undefined) {
+    const isUp = data.direction === "UP";
+    const dirBanner = document.getElementById("directionBanner");
+    const dirMain = document.getElementById("directionMain");
+    if (dirBanner && dirMain) {
+      dirBanner.className = `direction-banner ${isUp ? "up" : "down"}`;
+      dirMain.className = `direction-main ${isUp ? "up" : "down"}`;
+      dirMain.innerHTML = `${isUp ? "UP ↗" : "DOWN ↘"} <span style="font-size:1.1rem; font-weight:600">(${Number(data.confidence).toFixed(1)}%)</span>`;
+    }
+  }
+
+  if (data.up_votes !== undefined && data.down_votes !== undefined) {
+    const total = data.total_trees || data.up_votes + data.down_votes || 50;
+    document.getElementById("voteLabelUp").textContent = `${data.up_votes} UP Trees`;
+    document.getElementById("voteLabelDown").textContent = `${data.down_votes} DOWN Trees`;
+    document.getElementById("voteBarFill").style.width = `${(data.up_votes / total) * 100}%`;
+  }
+
+  if (data.metrics) {
+    if (data.metrics.accuracy !== undefined) document.getElementById("modelAccuracy").textContent = `${data.metrics.accuracy}%`;
+    if (data.metrics.precision !== undefined) document.getElementById("modelPrecision").textContent = `${data.metrics.precision}%`;
+    if (data.metrics.recall !== undefined) document.getElementById("modelRecall").textContent = `${data.metrics.recall}%`;
+    if (data.metrics.f1 !== undefined) document.getElementById("modelF1").textContent = `${data.metrics.f1}%`;
   }
 }
 
@@ -1231,6 +1283,11 @@ document.addEventListener("DOMContentLoaded", () => {
     renderChart();
   });
   
+  // Register PWA Service Worker for mobile installability
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+
   // Start on Welcome Login page if not logged in, otherwise show Homepage
   const savedUser = getSavedUser();
   if (savedUser && savedUser.name) {

@@ -1,13 +1,16 @@
 /**
  * TrendWise AI - Frontend API Client
- * Connects the static frontend to the FastAPI backend when running.
- * Falls back gracefully to client-side simulation when running standalone.
+ * Aligned with backend/app/main.py & backend/app/model.py.
+ * Falls back gracefully to client-side simulation when backend is offline.
  */
 
 const TrendWiseAPI = (() => {
-  // Change this URL when deploying the backend to production
-  const BASE_URL = window.TRENDWISE_API_URL || "http://127.0.0.1:8000";
-  const TIMEOUT_MS = 2500;
+  // For deployed mobile/web app, set window.TRENDWISE_API_URL or localStorage "trendwise-api-url"
+  const BASE_URL =
+    window.TRENDWISE_API_URL ||
+    localStorage.getItem("trendwise-api-url") ||
+    "http://127.0.0.1:8000";
+  const TIMEOUT_MS = 4000;
 
   async function request(path, options = {}) {
     const controller = new AbortController();
@@ -21,7 +24,6 @@ const TrendWiseAPI = (() => {
       if (!res.ok) return null;
       return await res.json();
     } catch {
-      // Backend not running or unreachable -> frontend falls back to offline mode
       return null;
     } finally {
       clearTimeout(timer);
@@ -30,17 +32,25 @@ const TrendWiseAPI = (() => {
 
   return {
     BASE_URL,
-    health: () => request("/api/health"),
-    saveUser: (user) =>
-      request("/api/users", {
+    health: async () => (await request("/health")) || (await request("/api/health")),
+    saveUser: async (user) => {
+      const payload = {
         method: "POST",
         body: JSON.stringify({
           name: user.name,
           contact: user.contact,
           experience_level: user.exp || "Intermediate",
         }),
-      }),
-    getPrediction: (ticker, userName = "Guest") =>
-      request(`/api/predict/${encodeURIComponent(ticker)}?user_name=${encodeURIComponent(userName)}`),
+      };
+      return (await request("/users", payload)) || (await request("/api/users", payload));
+    },
+    getPrediction: async (ticker, userName = "Guest") => {
+      const q = encodeURIComponent(ticker);
+      const u = encodeURIComponent(userName);
+      return (
+        (await request(`/predict/${q}?user_name=${u}`)) ||
+        (await request(`/api/predict/${q}?user_name=${u}`))
+      );
+    },
   };
 })();
