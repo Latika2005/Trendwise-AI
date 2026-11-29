@@ -3,9 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from app.features import FEATURE_COLUMNS
 from app.model import (
-    MODEL_MAX_AGE_SECONDS,
     get_model_path,
     load_or_train_model,
     predict_from_dataframe,
@@ -13,8 +11,8 @@ from app.model import (
 )
 
 
-def _make_ohlcv(num_days: int = 200, seed: int = 7) -> pd.DataFrame:
-    dates = pd.bdate_range(start="2023-01-02", periods=num_days)
+def _make_ohlcv(num_days: int = 240, seed: int = 7) -> pd.DataFrame:
+    dates = pd.bdate_range(start="2024-01-02", periods=num_days)
     rng = np.random.default_rng(seed)
     returns = rng.normal(0.0005, 0.015, size=num_days)
     close = 100.0 * np.cumprod(1.0 + returns)
@@ -34,9 +32,9 @@ def _make_ohlcv(num_days: int = 200, seed: int = 7) -> pd.DataFrame:
     )
 
 
-def test_chronological_split_and_hyperparameters(tmp_path: Path) -> None:
-    raw = _make_ohlcv(200)
-    bundle = train_model_from_dataframe(raw, ticker="AAPL", models_dir=tmp_path)
+def test_chronological_split_no_shuffle_and_metrics(tmp_path: Path) -> None:
+    raw = _make_ohlcv(240)
+    bundle = train_model_from_dataframe(raw, ticker="RELIANCE.NS", models_dir=tmp_path)
 
     clf = bundle["model"]
     assert clf.n_estimators == 50
@@ -45,47 +43,45 @@ def test_chronological_split_and_hyperparameters(tmp_path: Path) -> None:
     assert clf.min_samples_leaf == 5
     assert clf.random_state == 42
 
-    # Chronological split: train_end_date must strictly precede test_start_date.
+    # Train rows strictly precede test rows in time.
     assert bundle["train_end_date"] < bundle["test_start_date"]
+
     metrics = bundle["metrics"]
     total = metrics["train_samples"] + metrics["test_samples"]
     assert metrics["train_samples"] == int(total * 0.8)
     for key in ("accuracy", "precision", "recall", "f1"):
         assert 0.0 <= metrics[key] <= 100.0
 
-    assert get_model_path("AAPL", models_dir=tmp_path).exists()
+    assert get_model_path("RELIANCE.NS", models_dir=tmp_path).name == "RELIANCE.NS.joblib"
+    assert get_model_path("RELIANCE.NS", models_dir=tmp_path).exists()
 
 
-def test_predict_votes_confidence_and_feature_importances(tmp_path: Path) -> None:
-    raw = _make_ohlcv(220)
-    result = predict_from_dataframe(raw, ticker="RELIANCE.NS", models_dir=tmp_path)
+def test_votes_confidence_and_daily_return_consistency(tmp_path: Path) -> None:
+    raw = _make_ohlcv(240)
+    overview = predict_from_dataframe(raw, ticker="AAPL", models_dir=tmp_path)
 
-    assert result["ticker"] == "RELIANCE.NS"
-    assert result["direction"] in {"UP", "DOWN"}
-    assert 50.0 <= result["confidence"] <= 100.0 or result["confidence"] == 50.0
-    assert result["total_trees"] == 50
-    assert result["up_votes"] + result["down_votes"] == 50
+    pred = overview["prediction"]
+    assert pred["n_trees"] == 50
+    assert pred["votes_up"] + pred["votes_down"] == 50
+    assert pred["direction"] in {"UP", "DOWN"}
+    if pred["votes_up"] > pred["votes_down"]:
+        assert pred["direction"] == "UP"
+    else:
+        assert pred["direction"] == "DOWN"
 
-    if result["direction"] == "UP":
-        assert result["confidence"] > 50.0 or result["up_votes"] >= 0
-    assert len(result["top_features"]) == 5
-    for item in result["top_features"]:
-        assert item["feature"] in FEATURE_COLUMNS
-        assert item["importance"] >= 0.0
+    expected_conf = round(max(pred["votes_up"], pred["votes_down"]) / 50 * 100.0, 1)
+    assert pred["confidence"] == expected_conf
+    assert overview["price"]["change_percent"] == overview["indicators"]["daily_return"]
+    assert overview["indicators"]["feature_count"] == 9
 
 
-def test_model_persistence_and_24h_retrain_policy(tmp_path: Path) -> None:
-    raw = _make_ohlcv(180)
-    t0 = 1_700_000_000.0
+def test_retrain_only_when_latest_session_is_newer(tmp_path: Path) -> None:
+    raw = _make_ohlcv(230)
+    first = load_or_train_model("AAPL", raw.iloc[:-1].copy(), models_dir=tmp_path)
+    second = load_or_train_model("AAPL", raw.iloc[:-1].copy(), models_dir=tmp_path)
+    assert second["trained_at"] == first["trained_at"]
+    assert second["latest_session"] == first["latest_session"]
 
-    first = load_or_train_model("AAPL", raw, models_dir=tmp_path, now_fn=lambda: t0)
-    assert first["trained_at"] == t0
-
-    # Within 24h: loads cached bundle with original trained_at timestamp.
-    second = load_or_train_model("AAPL", raw, models_dir=tmp_path, now_fn=lambda: t0 + 3600.0)
-    assert second["trained_at"] == t0
-
-    # After 24h: retrains and updates trained_at timestamp.
-    t_expired = t0 + MODEL_MAX_AGE_SECONDS + 10.0
-    third = load_or_train_model("AAPL", raw, models_dir=tmp_path, now_fn=lambda: t_expired)
-    assert third["trained_at"] == t_expired
+    # Adding a newer trading day triggers retraining.
+    third = load_or_train_model("AAPL", raw, models_dir=tmp_path)
+    assert third["latest_session"] > first["latest_session"]
