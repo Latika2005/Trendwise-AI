@@ -71,6 +71,10 @@ def test_votes_confidence_and_daily_return_consistency(tmp_path: Path) -> None:
 
     expected_conf = round(max(pred["votes_up"], pred["votes_down"]) / 50 * 100.0, 1)
     assert pred["confidence"] == expected_conf
+    importance = pred["feature_importance"]
+    assert len(importance) == 9
+    assert importance == sorted(importance, key=lambda item: item["importance"], reverse=True)
+    assert np.isclose(sum(item["importance"] for item in importance), 1.0)
     assert overview["price"]["change_percent"] == overview["indicators"]["daily_return"]
     assert overview["indicators"]["feature_count"] == 9
 

@@ -194,6 +194,14 @@ def predict_from_dataframe(
             "votes_up": votes_up,
             "votes_down": votes_down,
             "predicts_for": "next trading day",
+            "feature_importance": [
+                {"feature": feature, "importance": round(float(importance), 6)}
+                for feature, importance in sorted(
+                    zip(bundle["feature_columns"], clf.feature_importances_),
+                    key=lambda item: item[1],
+                    reverse=True,
+                )
+            ],
         },
         "metrics": bundle["metrics"],
         "indicators": {

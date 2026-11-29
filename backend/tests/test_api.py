@@ -70,8 +70,9 @@ def test_overview_history_match_and_insight_fallback(tmp_path: Path) -> None:
         assert ov_res.status_code == 200
         overview = ov_res.json()
 
-        assert overview["data_label"] == "NSE Historical Engine"
+        assert overview["data_label"] == "Yahoo Finance"
         assert overview["prediction"]["votes_up"] + overview["prediction"]["votes_down"] == 50
+        assert len(overview["prediction"]["feature_importance"]) == 9
         expected_conf = round(
             max(overview["prediction"]["votes_up"], overview["prediction"]["votes_down"]) / 50 * 100.0,
             1,

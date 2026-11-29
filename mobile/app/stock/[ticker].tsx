@@ -38,7 +38,7 @@ export default function StockDetailScreen() {
   const normalizedTicker = decodeURIComponent(String(ticker || '')).toUpperCase();
   const { colors } = useAppTheme();
 
-  const [range, setRange] = useState<HistoryRange>('3M');
+  const [range, setRange] = useState<HistoryRange>('1M');
   const [summary, setSummary] = useState<StockSummary | null>(null);
   const [prediction, setPrediction] = useState<PredictionResponse | null>(null);
   const [history, setHistory] = useState<StockHistoryResponse | null>(null);
@@ -92,7 +92,7 @@ export default function StockDetailScreen() {
   );
 
   useEffect(() => {
-    loadAll('3M', false);
+    loadAll('1M', false);
   }, [loadAll]);
 
   const handleRangeChange = async (nextRange: HistoryRange) => {
@@ -118,10 +118,8 @@ export default function StockDetailScreen() {
 
   const currency = prediction?.currency || summary?.currency || '$';
   const stockName = prediction?.name || summary?.name || normalizedTicker;
-  const latestPrice =
-    summary?.price ?? prediction?.indicators.close ?? 0;
-  const dailyReturnPct =
-    summary?.change_percent ?? prediction?.indicators.daily_return ?? 0;
+  const latestPrice = prediction?.indicators.close ?? 0;
+  const dailyReturnPct = prediction?.indicators.daily_return ?? 0;
   const isPriceUp = dailyReturnPct >= 0;
 
   return (

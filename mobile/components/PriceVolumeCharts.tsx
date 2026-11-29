@@ -24,7 +24,7 @@ interface PriceVolumeChartsProps {
 
 type OverlayKey = 'sma_5' | 'sma_10' | 'ema_5' | 'ema_20';
 
-const RANGES: HistoryRange[] = ['1M', '3M', '6M', '1Y'];
+const RANGES: HistoryRange[] = ['1M', '2M', 'ALL'];
 
 export function PriceVolumeCharts({
   points,
@@ -72,8 +72,11 @@ export function PriceVolumeCharts({
       minVal = Math.min(minVal, p.close);
       maxVal = Math.max(maxVal, p.close);
       activeKeys.forEach((k) => {
-        minVal = Math.min(minVal, p[k]);
-        maxVal = Math.max(maxVal, p[k]);
+        const value = p[k];
+        if (value !== null) {
+          minVal = Math.min(minVal, value);
+          maxVal = Math.max(maxVal, value);
+        }
       });
     });
 
@@ -103,7 +106,7 @@ export function PriceVolumeCharts({
 
     activeKeys.forEach((key, idx) => {
       sets.push({
-        data: points.map((p) => ({ value: p[key] })),
+        data: points.map((p) => ({ value: p[key] ?? p.close })),
         color: overlayColorMap[key],
         thickness: 1.6,
         hideDataPoints: true,
@@ -122,7 +125,7 @@ export function PriceVolumeCharts({
     if (points.length === 0) {
       return [];
     }
-    // Keep at most ~45 evenly spaced bars so volume bars remain legible in 6M/1Y views.
+    // Keep at most ~45 evenly spaced bars so volume bars remain legible for the full range.
     const step = Math.max(1, Math.ceil(points.length / 45));
     const sampled = points.filter((_, idx) => idx % step === 0 || idx === points.length - 1);
     const lastIdx = sampled.length - 1;

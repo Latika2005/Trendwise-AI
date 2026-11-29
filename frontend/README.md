@@ -4,46 +4,85 @@ Responsive, zero-dependency HTML5/CSS3/JS frontend and installable **Progressive
 
 ---
 
-## ✨ Frontend Features
+## Frontend Features
 
 - **Welcome & Profile Login Page**: Users create a trader profile (`Full Name`, `Email/Phone`, `Experience Level`) before entering the app.
-- **Search-First Homepage**: Clean search bar with live autocomplete and quick-select stock pills (`Reliance`, `TCS`, `Infosys`, `HDFC Bank`, `Nvidia`, `Apple`, etc.).
-- **Stock Details Page**: Interactive Canvas Candlestick & Volume chart (with `SMA 5`, `SMA 10`, `EMA 5`, `EMA 20` overlays), 50-Tree Random Forest Predictor card, Gemini AI Market Explainer with Voice Read-Aloud, and CSV-exportable Historical Feature Matrix.
-- **Light & Dark Modes**: High-contrast theme toggle in the navbar and footer.
-- **Installable Mobile App (PWA)**: Includes `manifest.json`, `sw.js`, and `192x192` / `512x512` icons—installable directly on Android/iOS or packageable for Google Play Store via [PWABuilder](https://www.pwabuilder.com).
+- **Search-First Homepage**: Search autocomplete and quick-select stock pills for the backend's supported stocks.
+- **Stock Details Page**: Live price and prediction metrics, historical candlestick and volume charts, backend-generated market insights, and CSV-exportable historical data.
+- **Light & Dark Modes**: Theme toggle in the navbar and footer.
+- **Installable Mobile App (PWA)**: Includes `manifest.json`, `sw.js`, and `192x192` / `512x512` icons.
 
----
+## Run the Connected App
 
-## 🚀 How to Run Frontend Only
+Install the backend dependencies once from `backend/`:
 
-Requires **Python 3** (standard library only — no `pip install` needed).
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
-From the project root:
-```bash
+Then run from the project root:
+
+```powershell
 python run_frontend.py
 ```
+
+This starts both the FastAPI backend (port `8000`) and the frontend. The backend continues using yfinance for market data and the existing Random Forest model. Stop both with Ctrl+C.
+
 - **Desktop:** `http://localhost:8501`
 - **Mobile (same Wi-Fi):** `http://<your-local-ip>:8501`
 
-*(Or open `frontend/index.html` using VS Code's **Live Server** extension.)*
+For mobile access, make sure ports `8501` and `8000` are reachable on the computer running the app.
 
----
+## Backend Connection
 
-## 🔌 Connecting to the Backend
+The frontend uses these FastAPI endpoints:
 
-`api.js` connects to `http://127.0.0.1:8000` by default (`/health`, `/predict/{ticker}`, `/users`).
-- If the FastAPI backend is running, live ML predictions and metrics automatically populate the UI.
-- If the backend is offline, the frontend gracefully falls back to its built-in client-side simulation.
-- For production deployment, set `window.TRENDWISE_API_URL` (or `localStorage.setItem("trendwise-api-url", "https://your-backend-url")`).
+- `GET /health`
+- `GET /api/stocks` and `GET /api/stocks/search?q=`
+- `GET /api/stocks/{ticker}/overview`
+- `GET /api/stocks/{ticker}/history?range=1M|2M|ALL`
+- `GET /api/stocks/{ticker}/insight`
 
----
+The stock profile created by the welcome form is stored locally in the browser; this backend does not expose a user endpoint. If the API cannot be reached, the dashboard reports the issue and retains its demo data.
 
-## 📁 Frontend Files
+For a deployed frontend/backend or a non-default API host, set `window.TRENDWISE_API_URL` before `api.js` loads, or run `localStorage.setItem("trendwise-api-url", "https://your-backend-url")` in the browser console.
+
+## Deploying the Web App
+
+1. Deploy the `backend/` directory as a Python web service. Use `pip install -r requirements.txt` as the build command and `uvicorn app.main:app --host 0.0.0.0 --port $PORT` as the start command. The service needs outbound internet access for yfinance.
+2. Copy the public HTTPS URL assigned by the backend host. In `frontend/index.html`, add the following immediately before the `api.js` script tag, replacing the example URL:
+
+   ```html
+   <script>window.TRENDWISE_API_URL = "https://your-backend-host.example";</script>
+   <script src="api.js"></script>
+   ```
+
+3. Deploy the contents of `frontend/` as a static site at the domain root, then use HTTPS for both the site and API.
+
+The Gemini key comes from [Google AI Studio](https://aistudio.google.com/app/apikey). Add it as the backend host's `GEMINI_API_KEY` environment variable, and set `GEMINI_MODEL` to `gemini-2.5-flash`. These settings are optional: without the key, the API uses its rule-based insight fallback. **Do not put the Gemini key in frontend code or commit it.** yfinance requires no API key.
+
+For the Expo build, set `EXPO_PUBLIC_API_URL` to the same backend URL in the Expo project's build environment and rebuild the app.
+
+## Expo Mobile App
+
+Install Node.js LTS, then from `mobile/` install the locked dependencies and run the typecheck:
+
+```powershell
+npm ci
+npx tsc --noEmit
+$env:EXPO_PUBLIC_API_URL = "http://192.168.1.20:8000"
+npx expo start
+```
+
+For a physical device, replace `192.168.1.20` with the computer's LAN address. The existing TypeScript dependency is included in `mobile/package.json`; no extra editor extension is required.
+
+## Frontend Files
 
 ```text
 frontend/
 ├── README.md
-├── requirements.txt
 ├── index.html
 ├── styles.css
 ├── api.js

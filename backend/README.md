@@ -42,6 +42,8 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 - `GET /api/stocks/{ticker}/history?range=1M|2M|ALL`
 - `GET /api/stocks/{ticker}/insight`
 
+The overview prediction includes the 50 tree votes and the model's normalized feature importances.
+
 ## Run Tests
 
 ```powershell

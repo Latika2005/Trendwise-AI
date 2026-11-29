@@ -4,7 +4,6 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useAppTheme } from '../context/ThemeContext';
 import { StockSummary } from '../services/api';
-import { formatPrice, formatSignedPercent } from '../utils/format';
 
 interface StockCardProps {
   stock: StockSummary;
@@ -20,10 +19,6 @@ export function StockCard({
   onToggleStar,
 }: StockCardProps) {
   const { colors } = useAppTheme();
-  const isUp = stock.change >= 0;
-  const badgeColor = isUp ? colors.up : colors.down;
-  const badgeBg = isUp ? colors.upSoft : colors.downSoft;
-  const arrow = isUp ? '▲' : '▼';
 
   return (
     <Pressable
@@ -63,14 +58,12 @@ export function StockCard({
       </View>
 
       <View style={styles.right}>
-        <Text style={[styles.price, { color: colors.text }]}>
-          {formatPrice(stock.price, stock.currency)}
+        <Text style={[styles.exchange, { color: colors.textSecondary }]}>
+          {stock.exchange}
         </Text>
-        <View style={[styles.changeBadge, { backgroundColor: badgeBg }]}>
-          <Text style={[styles.changeText, { color: badgeColor }]}>
-            {arrow} {formatSignedPercent(stock.change_percent)}
-          </Text>
-        </View>
+        <Text style={[styles.currency, { color: colors.textMuted }]}>
+          {stock.currency} · Analyze
+        </Text>
       </View>
     </Pressable>
   );
@@ -110,17 +103,12 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 5,
   },
-  price: {
-    fontSize: 17,
+  exchange: {
+    fontSize: 14,
     fontWeight: '700',
   },
-  changeBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  changeText: {
-    fontSize: 12.5,
-    fontWeight: '700',
+  currency: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

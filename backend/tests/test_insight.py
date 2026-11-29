@@ -17,7 +17,7 @@ def _sample_overview(direction: str = "UP") -> dict:
         "sector": "Energy & Conglomerate",
         "currency": "INR",
         "currency_symbol": "₹",
-        "data_label": "NSE Historical Engine",
+        "data_label": "Yahoo Finance",
         "latest_session": "2026-11-27",
         "price": {"last": 2745.8, "change": -29.68, "change_percent": -1.07},
         "prediction": {

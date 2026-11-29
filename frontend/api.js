@@ -1,30 +1,42 @@
 /**
  * TrendWise AI - Frontend API Client
- * Aligned with backend/app/main.py & backend/app/model.py.
- * Falls back gracefully to client-side simulation when backend is offline.
+ * Matches the FastAPI contract in backend/app/main.py.
  */
 
 const TrendWiseAPI = (() => {
-  // For deployed mobile/web app, set window.TRENDWISE_API_URL or localStorage "trendwise-api-url"
-  const BASE_URL =
+  const defaultHost = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? "127.0.0.1"
+    : window.location.hostname;
+  const defaultUrl = `${window.location.protocol === "https:" ? "https:" : "http:"}//${defaultHost}:8000`;
+  const BASE_URL = (
     window.TRENDWISE_API_URL ||
     localStorage.getItem("trendwise-api-url") ||
-    "http://127.0.0.1:8000";
-  const TIMEOUT_MS = 4000;
+    defaultUrl
+  ).replace(/\/+$/, "");
+  const TIMEOUT_MS = 25000;
 
-  async function request(path, options = {}) {
+  async function request(path) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const res = await fetch(`${BASE_URL}${path}`, {
-        headers: { "Content-Type": "application/json" },
+      const response = await fetch(`${BASE_URL}${path}`, {
+        headers: { Accept: "application/json" },
         signal: controller.signal,
-        ...options,
       });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch {
-      return null;
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message = payload?.error?.message || `Backend returned ${response.status}.`;
+        throw new Error(message);
+      }
+      return payload;
+    } catch (error) {
+      if (error.name === "AbortError") {
+        throw new Error(`Request timed out. Check that the backend is running at ${BASE_URL}.`);
+      }
+      if (error instanceof TypeError) {
+        throw new Error(`Cannot reach backend at ${BASE_URL}. Check the server and API URL.`);
+      }
+      throw error;
     } finally {
       clearTimeout(timer);
     }
@@ -32,25 +44,17 @@ const TrendWiseAPI = (() => {
 
   return {
     BASE_URL,
-    health: async () => (await request("/health")) || (await request("/api/health")),
-    saveUser: async (user) => {
-      const payload = {
-        method: "POST",
-        body: JSON.stringify({
-          name: user.name,
-          contact: user.contact,
-          experience_level: user.exp || "Intermediate",
-        }),
-      };
-      return (await request("/users", payload)) || (await request("/api/users", payload));
-    },
-    getPrediction: async (ticker, userName = "Guest") => {
-      const q = encodeURIComponent(ticker);
-      const u = encodeURIComponent(userName);
-      return (
-        (await request(`/predict/${q}?user_name=${u}`)) ||
-        (await request(`/api/predict/${q}?user_name=${u}`))
-      );
-    },
+    health: () => request("/health"),
+    getStocks: () => request("/api/stocks"),
+    searchStocks: (query) =>
+      request(`/api/stocks/search?q=${encodeURIComponent(query)}`),
+    getOverview: (ticker) =>
+      request(`/api/stocks/${encodeURIComponent(ticker)}/overview`),
+    getHistory: (ticker, range = "1M") =>
+      request(
+        `/api/stocks/${encodeURIComponent(ticker)}/history?range=${encodeURIComponent(range)}`
+      ),
+    getInsight: (ticker) =>
+      request(`/api/stocks/${encodeURIComponent(ticker)}/insight`),
   };
 })();
