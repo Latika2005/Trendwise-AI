@@ -83,11 +83,8 @@ export function PriceVolumeCharts({
       minVal = Math.min(minVal, p.close);
       maxVal = Math.max(maxVal, p.close);
       activeKeys.forEach((k) => {
-        const val = p[k];
-        if (val !== null && Number.isFinite(val)) {
-          minVal = Math.min(minVal, val);
-          maxVal = Math.max(maxVal, val);
-        }
+        minVal = Math.min(minVal, p[k]);
+        maxVal = Math.max(maxVal, p[k]);
       });
     });
 
@@ -121,10 +118,7 @@ export function PriceVolumeCharts({
         return;
       }
       sets.push({
-        data: sampledPoints
-          .slice(firstValidIdx)
-          .map((p) => ({ value: p[key] ?? p.close })),
-        startIndex: firstValidIdx,
+        data: points.map((p) => ({ value: p[key] })),
         color: overlayColorMap[key],
         thickness: 1.6,
         hideDataPoints: true,
@@ -143,11 +137,10 @@ export function PriceVolumeCharts({
     if (sampledPoints.length === 0) {
       return [];
     }
-    const step = Math.max(1, Math.ceil(sampledPoints.length / 42));
-    const bars = sampledPoints.filter(
-      (_, idx) => idx % step === 0 || idx === sampledPoints.length - 1
-    );
-    const lastIdx = bars.length - 1;
+    // Keep at most ~45 evenly spaced bars so volume bars remain legible in 6M/1Y views.
+    const step = Math.max(1, Math.ceil(points.length / 45));
+    const sampled = points.filter((_, idx) => idx % step === 0 || idx === points.length - 1);
+    const lastIdx = sampled.length - 1;
     const midIdx = Math.floor(lastIdx / 2);
 
     return bars.map((p, idx) => ({

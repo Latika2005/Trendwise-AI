@@ -23,6 +23,11 @@ class PriceInfo(BaseModel):
     change_percent: float
 
 
+class FeatureImportance(BaseModel):
+    feature: str
+    importance: float
+
+
 class PredictionInfo(BaseModel):
     direction: Literal["UP", "DOWN"]
     confidence: float
@@ -31,6 +36,7 @@ class PredictionInfo(BaseModel):
     votes_up: int
     votes_down: int
     predicts_for: str
+    feature_importance: list[FeatureImportance]
 
 
 class MetricsInfo(BaseModel):

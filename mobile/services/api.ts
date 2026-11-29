@@ -107,12 +107,12 @@ const apiClient = axios.create({
 
 export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    const apiErr = (error.response?.data as { error?: { message?: string }; detail?: string } | undefined);
-    if (apiErr?.error?.message) {
-      return apiErr.error.message;
-    }
-    if (apiErr?.detail) {
-      return apiErr.detail;
+    const responseData = error.response?.data as
+      | { error?: { message?: string }; detail?: string }
+      | undefined;
+    const message = responseData?.error?.message || responseData?.detail;
+    if (message) {
+      return message;
     }
     if (error.code === 'ECONNABORTED') {
       return 'Request timed out. Make sure the backend server is running.';

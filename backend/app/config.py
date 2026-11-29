@@ -133,5 +133,5 @@ STOCK_MAP: dict[str, dict[str, str]] = {
 
 
 def get_data_label(ticker: str) -> str:
-    """Return data_label per API contract: NSE Historical Engine for .NS, Yahoo Finance otherwise."""
-    return "NSE Historical Engine" if ticker.upper().endswith(".NS") else "Yahoo Finance"
+    """Return the market-data provider used for supported tickers."""
+    return "Yahoo Finance"

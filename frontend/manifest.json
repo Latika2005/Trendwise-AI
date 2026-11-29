@@ -1,0 +1,26 @@
+{
+  "name": "TrendWise AI - Stock Trend Prediction",
+  "short_name": "TrendWise AI",
+  "description": "Intelligent stock trend prediction & explainable AI market insights powered by 50-tree Random Forest and Gemini AI.",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1120",
+  "theme_color": "#06b6d4",
+  "categories": ["finance", "business", "productivity"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

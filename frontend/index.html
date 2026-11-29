@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#06b6d4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>TrendWise AI - Intelligent Stock Trend Prediction & AI Market Insights</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2226%22 fill=%22url(%23g)%22/><defs><linearGradient id=%22g%22 x1=%220%25%22 y1=%220%25%22 x2=%22100%25%22 y2=%22100%25%22><stop offset=%220%25%22 stop-color=%22%2306b6d4%22/><stop offset=%22100%25%22 stop-color=%22%2310b981%22/></linearGradient></defs><path d=%22M24 64 L44 44 L56 56 L76 30 M62 30 L76 30 L76 44%22 fill=%22none%22 stroke=%22white%22 stroke-width=%229%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>">
+</head>
+<body>
+
+  <!-- Top Sticky Navigation Bar -->
+  <header class="navbar">
+    <div class="nav-container">
+      <div class="nav-left">
+        <div class="brand-logo" id="brandLogoBtn">
+          <div class="logo-badge">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+              <polyline points="16 7 22 7 22 13"></polyline>
+            </svg>
+          </div>
+          <span class="brand-text">TrendWise <span class="brand-ai">AI</span></span>
+        </div>
+        <nav id="mainNav">
+          <ul class="nav-links" id="navLinks">
+            <li><a class="nav-item active" id="navHome">HOME</a></li>
+            <li><a class="nav-item" id="navScreens">SCREENS</a></li>
+            <li><a class="nav-item" id="navTools">TOOLS <span style="font-size: 0.7rem;">⌵</span></a></li>
+          </ul>
+        </nav>
+      </div>
+
+      <div class="nav-right">
+        <button class="user-profile-badge" id="userProfileBtn" title="User Onboarding & Profile">
+          <span>👤</span>
+          <span>Access</span>
+        </button>
+        <button class="theme-toggle-btn" id="themeToggleBtn" aria-label="Toggle Dark Mode">
+          <span>☾</span>
+          <span>Dark Mode</span>
+        </button>
+        <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Open Mobile Menu">
+          ☰
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- WELCOME / PROFILE LOGIN PAGE (Shown first until user logs in) -->
+  <section class="welcome-section" id="welcomeSection">
+    <div class="welcome-card">
+      <div class="hero-logo-box" style="margin: 0 auto 1.25rem;">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+          <polyline points="16 7 22 7 22 13"></polyline>
+        </svg>
+      </div>
+      <h1 class="welcome-title">Welcome to TrendWise <span class="brand-ai">AI</span></h1>
+      <p class="welcome-subtitle">
+        Create your trader profile to access intelligent stock trend predictions, 50-tree Random Forest analytics, and Gemini AI market explainers.
+      </p>
+      <form id="welcomeForm">
+        <div class="form-group">
+          <label for="welcomeNameInput">Full Name</label>
+          <input type="text" id="welcomeNameInput" placeholder="e.g. Alex Morgan" required>
+        </div>
+        <div class="form-group">
+          <label for="welcomeContactInput">Email or Phone Number</label>
+          <input type="text" id="welcomeContactInput" placeholder="alex@example.com / +91 9876543210" required>
+        </div>
+        <div class="form-group">
+          <label for="welcomeExpInput">Trading Experience Level</label>
+          <select id="welcomeExpInput">
+            <option value="Beginner">Beginner (Learning indicators &amp; trends)</option>
+            <option value="Intermediate" selected>Intermediate (Swing trader &amp; technical analysis)</option>
+            <option value="Advanced">Advanced (Quantitative &amp; algorithmic trading)</option>
+          </select>
+        </div>
+        <button type="submit" class="modal-submit-btn">Create Profile &amp; Enter Homepage →</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Hero Section (Homepage) -->
+  <section class="hero-section" id="homeSection" style="display: none;">
+    <div class="hero-container">
+      <div class="hero-logo-box">
+        <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+          <polyline points="16 7 22 7 22 13"></polyline>
+        </svg>
+      </div>
+
+      <h1 class="hero-title">TrendWise <span class="brand-ai">AI</span></h1>
+      <p class="hero-subtitle">
+        Intelligent stock trend prediction with 5-Day & 20-Day EMA, SMA momentum, and Random Forest Machine Learning.
+      </p>
+
+      <!-- Search Box with Live Dropdown -->
+      <div class="search-wrapper">
+        <div class="search-box">
+          <span class="search-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </span>
+          <input
+            type="text"
+            id="stockSearchInput"
+            class="search-input"
+            placeholder="Search for a company (e.g. Reliance, TCS, HDFC Bank, Nvidia)..."
+            autocomplete="off"
+            aria-label="Search for a company"
+          >
+          <button class="search-submit-btn" id="searchSubmitBtn">
+            <span>Analyse</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
+        </div>
+        <!-- Autocomplete Suggestions -->
+        <div class="search-dropdown" id="searchDropdown"></div>
+      </div>
+
+      <!-- Quick-select Stock Pills Row (Matches exact reference image) -->
+      <div class="pills-container">
+        <span class="pills-label">Or analyse:</span>
+        <button class="stock-pill" data-stock="Reliance">Reliance</button>
+        <button class="stock-pill" data-stock="TCS">TCS</button>
+        <button class="stock-pill" data-stock="Infosys">Infosys</button>
+        <button class="stock-pill" data-stock="HDFC Bank">HDFC Bank</button>
+        <button class="stock-pill" data-stock="Tata Motors">Tata Motors</button>
+        <button class="stock-pill" data-stock="ITC Ltd">ITC Ltd</button>
+        <button class="stock-pill" data-stock="Avantel">Avantel</button>
+        <button class="stock-pill" data-stock="HBL Power">HBL Power</button>
+        <button class="stock-pill" data-stock="SBI Bank">SBI Bank</button>
+        <button class="stock-pill" data-stock="Nvidia">Nvidia</button>
+        <button class="stock-pill" data-stock="Apple">Apple</button>
+        <button class="stock-pill" data-stock="Tesla">Tesla</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCREENS SECTION (Shown when SCREENS tab is active) -->
+  <section class="screens-section" id="screensSection">
+    <div style="margin-bottom: 1.5rem;">
+      <h2 style="font-size: 1.75rem; font-weight: 800; color: var(--brand-dark-text);">Market Screens & Quantitative Scans</h2>
+      <p style="color: var(--text-muted); font-size: 0.95rem;">Filter and discover algorithmic setups generated across the 50-tree Random Forest models.</p>
+    </div>
+    <div class="screens-grid" id="screensContainer"></div>
+  </section>
+
+  <!-- MAIN ANALYSIS DASHBOARD (Stock Details Page) -->
+  <main class="dashboard-section" id="dashboardSection" style="display: none;">
+
+    <!-- Back to Homepage Bar -->
+    <div class="back-home-bar">
+      <button class="back-home-btn" id="backToHomeBtn">
+        <span>←</span>
+        <span>Back to Search (Home)</span>
+      </button>
+    </div>
+
+    <div class="backend-status" id="backendStatus" role="status" aria-live="polite">
+      Loading live market data...
+    </div>
+
+    <!-- 1. Stock Header Banner Card -->
+    <div class="stock-header-card">
+      <div class="stock-title-area">
+        <div class="stock-avatar" id="stockAvatar">RE</div>
+        <div class="stock-names">
+          <h2 id="stockTitle">Reliance Industries Ltd</h2>
+          <div class="ticker-tag" id="stockTicker">RELIANCE.NS • NSE • Energy & Conglomerate</div>
+        </div>
+      </div>
+      <div class="stock-price-area">
+        <div class="current-price" id="currentPrice">₹2,980.50</div>
+        <div class="price-change-badge up" id="priceChangeBadge">
+          ▲ +32.40 (+1.10%)
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Technical Indicators Metric Ribbon Grid -->
+    <div class="metric-grid">
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>Latest Close</span>
+          <span>●</span>
+        </div>
+        <div class="metric-value" id="metricClose">₹2,980.50</div>
+        <div class="metric-sub">Last Traded Session</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>Daily Return</span>
+          <span>%</span>
+        </div>
+        <div class="metric-value" id="metricReturn" style="color: var(--up-color);">+1.10%</div>
+        <div class="metric-sub">Session-over-Session</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>5-Day SMA</span>
+          <span style="color: #f59e0b;">●</span>
+        </div>
+        <div class="metric-value" id="metricSMA5">₹2,954.20</div>
+        <div class="metric-sub">Short-term Baseline</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>10-Day SMA</span>
+          <span style="color: #3b82f6;">●</span>
+        </div>
+        <div class="metric-value" id="metricSMA10">₹2,925.80</div>
+        <div class="metric-sub">Intermediate Trend</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>5-Day EMA</span>
+          <span style="color: #8b5cf6;">●</span>
+        </div>
+        <div class="metric-value" id="metricEMA5">₹2,968.10</div>
+        <div class="metric-sub">Fast Momentum</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>20-Day EMA</span>
+          <span style="color: #10b981;">●</span>
+        </div>
+        <div class="metric-value" id="metricEMA20">₹2,912.40</div>
+        <div class="metric-sub">Golden Alignment</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>SMA Gap</span>
+          <span>Δ</span>
+        </div>
+        <div class="metric-value" id="metricSMAGap">+28.40</div>
+        <div class="metric-sub">SMA 5 − SMA 10</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>Intraday Spread</span>
+          <span>↕</span>
+        </div>
+        <div class="metric-value" id="metricSpread">₹42.30</div>
+        <div class="metric-sub">High − Low (Volatility)</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>Volume Ratio</span>
+          <span>📊</span>
+        </div>
+        <div class="metric-value" id="metricVolRatio">1.34x</div>
+        <div class="metric-sub">vs 20-Day Mean</div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">
+          <span>RSI (14-Day)</span>
+          <span>📈</span>
+        </div>
+        <div class="metric-value" id="metricRSI">62.4</div>
+        <div class="metric-sub">Momentum Gauge</div>
+      </div>
+    </div>
+
+    <!-- 3. Main Dashboard Row: Candlestick Chart & ML Prediction -->
+    <div class="dashboard-main-row">
+      <!-- Interactive Candlestick & Volume Chart Card -->
+      <div class="chart-card">
+        <div class="chart-header">
+          <div class="chart-title-area">
+            <h3>Technical Candlestick & Volume Dynamics</h3>
+            <p>OHLCV price bars with 5-Day & 10-Day SMA, 5-Day & 20-Day EMA momentum overlays</p>
+          </div>
+          <div class="chart-controls">
+            <!-- Timeframe selector -->
+            <div class="timeframe-group">
+              <button class="tf-btn active" data-tf="1M">1M</button>
+              <button class="tf-btn" data-tf="2M">2M</button>
+              <button class="tf-btn" data-tf="ALL">ALL</button>
+            </div>
+            <!-- MA Overlays -->
+            <div class="overlay-toggles">
+              <div class="overlay-pill active" data-overlay="sma5">
+                <span class="color-dot" style="background:#f59e0b;"></span>
+                <span>SMA 5</span>
+              </div>
+              <div class="overlay-pill active" data-overlay="sma10">
+                <span class="color-dot" style="background:#3b82f6;"></span>
+                <span>SMA 10</span>
+              </div>
+              <div class="overlay-pill active" data-overlay="ema5">
+                <span class="color-dot" style="background:#8b5cf6;"></span>
+                <span>EMA 5</span>
+              </div>
+              <div class="overlay-pill active" data-overlay="ema20">
+                <span class="color-dot" style="background:#10b981;"></span>
+                <span>EMA 20</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-canvas-wrapper">
+          <canvas id="stockChartCanvas"></canvas>
+          <div id="chartTooltip" class="chart-tooltip" style="display:none;"></div>
+        </div>
+      </div>
+
+      <!-- Machine Learning 50-Tree Random Forest Card -->
+      <div class="prediction-card">
+        <div>
+          <div class="prediction-header">
+            <h3>
+              <span>Ensemble ML Predictor</span>
+            </h3>
+            <span class="badge-tag">50 Decision Trees</span>
+          </div>
+
+          <!-- Direction Banner -->
+          <div class="direction-banner up" id="directionBanner">
+            <div class="direction-title">Next-Session Predicted Trend</div>
+            <div class="direction-main up" id="directionMain">
+              UP ↗ <span style="font-size:1.1rem; font-weight:600">(74.0%)</span>
+            </div>
+          </div>
+
+          <!-- Tree Votes Meter -->
+          <div class="vote-section">
+            <div class="vote-labels">
+              <span id="voteLabelUp" style="color: var(--up-color);">37 UP Trees</span>
+              <span id="voteLabelDown" style="color: var(--down-color);">13 DOWN Trees</span>
+            </div>
+            <div class="vote-bar-container">
+              <div class="vote-bar-fill" id="voteBarFill" style="width: 74%;"></div>
+            </div>
+          </div>
+
+          <!-- Validation Metrics -->
+          <div class="model-metrics-grid">
+            <div class="sub-metric-box">
+              <div class="label">Test Accuracy</div>
+              <div class="val" id="modelAccuracy">76.4%</div>
+            </div>
+            <div class="sub-metric-box">
+              <div class="label">Precision</div>
+              <div class="val" id="modelPrecision">74.2%</div>
+            </div>
+            <div class="sub-metric-box">
+              <div class="label">Recall</div>
+              <div class="val" id="modelRecall">78.0%</div>
+            </div>
+            <div class="sub-metric-box">
+              <div class="label">F1 Score</div>
+              <div class="val" id="modelF1">76.0%</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Feature Importance Breakdown -->
+        <div>
+          <div class="fi-title">
+            <span>Primary Feature Weights</span>
+            <span style="font-weight:400; color:var(--text-muted); font-size:0.75rem;">Gini Importance</span>
+          </div>
+          <div class="fi-list">
+            <div class="fi-item">
+              <span class="fi-name">EMA 20 Momentum</span>
+              <div class="fi-bar-wrap"><div class="fi-bar" style="width: 85%;"></div></div>
+              <span class="fi-val">28%</span>
+            </div>
+            <div class="fi-item">
+              <span class="fi-name">SMA Gap (5-10)</span>
+              <div class="fi-bar-wrap"><div class="fi-bar" style="width: 68%;"></div></div>
+              <span class="fi-val">22%</span>
+            </div>
+            <div class="fi-item">
+              <span class="fi-name">Volume Ratio</span>
+              <div class="fi-bar-wrap"><div class="fi-bar" style="width: 58%;"></div></div>
+              <span class="fi-val">19%</span>
+            </div>
+            <div class="fi-item">
+              <span class="fi-name">Daily Return (%)</span>
+              <div class="fi-bar-wrap"><div class="fi-bar" style="width: 44%;"></div></div>
+              <span class="fi-val">14%</span>
+            </div>
+            <div class="fi-item">
+              <span class="fi-name">RSI (14-Day)</span>
+              <div class="fi-bar-wrap"><div class="fi-bar" style="width: 35%;"></div></div>
+              <span class="fi-val">11%</span>
+            </div>
+            <div class="fi-item">
+              <span class="fi-name">High-Low Spread</span>
+              <div class="fi-bar-wrap"><div class="fi-bar" style="width: 20%;"></div></div>
+              <span class="fi-val">6%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Explainable AI Market Summary Card (Gemini Grounded Integration) -->
+    <div class="ai-insights-card">
+      <div class="ai-header">
+        <div class="ai-header-left">
+          <div class="ai-spark-icon">✦</div>
+          <div>
+            <h3>AI Market Explainer</h3>
+            <p>Generative explainability synthesizing Random Forest signals and moving average dynamics</p>
+          </div>
+        </div>
+        <div class="ai-actions">
+          <span class="ai-source-tag" id="insightSource">Demo insight</span>
+          <button class="audio-tts-btn" id="audioTTSBtn" title="Play Voice Overview">
+            <span>🔊 Read Aloud</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Executive Takeaway Banner -->
+      <div class="exec-takeaway-box">
+        <div class="exec-takeaway-label">Executive Takeaway</div>
+        <div class="exec-takeaway-text" id="execTakeawayText">
+          Loading AI Market Summary...
+        </div>
+      </div>
+
+      <!-- Detailed 3-Column Breakdown -->
+      <div class="ai-content-grid">
+        <div class="ai-block">
+          <div class="ai-block-title">
+            <span>💡 Investor Translation</span>
+          </div>
+          <div class="ai-block-text" id="investorTranslation">
+            Translating quantitative indicators into practical market context...
+          </div>
+        </div>
+
+        <div class="ai-block">
+          <div class="ai-block-title">
+            <span>📐 Analyst Rule of Thumb</span>
+          </div>
+          <div class="ai-block-text" id="analystRule">
+            Analyzing historical patterns...
+          </div>
+          <div style="margin-top: 1rem;">
+            <div style="font-size:0.75rem; font-weight:700; color:var(--text-muted); margin-bottom:0.4rem; text-transform:uppercase;">Primary Technical Drivers</div>
+            <div class="driver-tags" id="technicalDrivers"></div>
+          </div>
+        </div>
+
+        <div class="ai-block">
+          <div class="ai-block-title">
+            <span>⚠️ Risk Watchouts</span>
+          </div>
+          <ul class="risk-list" id="riskWatchouts"></ul>
+        </div>
+      </div>
+
+      <div class="ai-disclaimer">
+        <span>ℹ️</span>
+        <span>Mandatory Disclaimer: This is a probabilistic machine learning signal, not financial advice. Past performance does not guarantee future results.</span>
+      </div>
+    </div>
+
+    <!-- 5. Historical Sessions & Technical Feature Matrix Table -->
+    <div class="table-card">
+      <div class="table-header">
+        <div class="table-header-left">
+          <h3>Historical Feature Matrix</h3>
+          <p>Chronological trading sessions with computed engineered features and target outcomes</p>
+        </div>
+        <div class="table-actions">
+          <div class="filter-btn-group">
+            <button class="filter-btn active" data-filter="ALL">ALL (Recent)</button>
+            <button class="filter-btn" data-filter="UP">UP Only</button>
+            <button class="filter-btn" data-filter="DOWN">DOWN Only</button>
+          </div>
+          <button class="export-csv-btn" id="exportCSVBtn">
+            <span>📥 Export CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table class="feature-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Close</th>
+              <th>Return %</th>
+              <th>SMA 5</th>
+              <th>SMA 10</th>
+              <th>EMA 5</th>
+              <th>EMA 20</th>
+              <th>Spread</th>
+              <th>Vol Ratio</th>
+              <th>Target y_t</th>
+            </tr>
+          </thead>
+          <tbody id="featureTableBody">
+            <!-- Dynamically populated rows -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- User Onboarding / Auth Modal -->
+  <div class="modal-overlay" id="authModal">
+    <div class="modal-card">
+      <button class="modal-close-btn" id="authModalClose">✕</button>
+      <div class="modal-title">Welcome to TrendWise AI</div>
+      <div class="modal-subtitle">Configure your trading preferences to personalize algorithmic model insights.</div>
+      <form id="authForm">
+        <div class="form-group">
+          <label for="userNameInput">Full Name</label>
+          <input type="text" id="userNameInput" placeholder="e.g. Alex Morgan" required>
+        </div>
+        <div class="form-group">
+          <label for="userContactInput">Email or Phone Number</label>
+          <input type="text" id="userContactInput" placeholder="alex@example.com / +91 9876543210" required>
+        </div>
+        <div class="form-group">
+          <label for="userExpInput">Trading Experience Level</label>
+          <select id="userExpInput">
+            <option value="Beginner">Beginner (Learning indicators & trends)</option>
+            <option value="Intermediate" selected>Intermediate (Swing trader & technical analysis)</option>
+            <option value="Advanced">Advanced (Quantitative & algorithmic trading)</option>
+          </select>
+        </div>
+        <button type="submit" class="modal-submit-btn">Save Profile</button>
+        <button type="button" class="modal-logout-btn" id="logoutBtn">Log Out / Switch Profile</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Footer (Matches exact design in reference image) -->
+  <footer class="footer">
+    <div class="footer-container">
+      <div class="footer-brand">
+        <div class="brand-logo" onclick="window.scrollTo({top: 0, behavior: 'smooth'})">
+          <div class="logo-badge">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+              <polyline points="16 7 22 7 22 13"></polyline>
+            </svg>
+          </div>
+          <span class="brand-text">TrendWise <span class="brand-ai">AI</span></span>
+        </div>
+        <p class="footer-desc">
+          Intelligent stock trend prediction platform combining 5-Day/20-Day EMA, SMA, and Random Forest machine learning.
+        </p>
+      </div>
+
+      <div class="footer-col">
+        <h4>Product</h4>
+        <ul class="footer-links">
+          <li><a onclick="selectStock('Reliance'); scrollToDashboard();">Predictive ML</a></li>
+          <li><a onclick="selectStock('Nvidia'); scrollToDashboard();">EMA Momentum</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>Ensemble</h4>
+        <ul class="footer-links">
+          <li><a onclick="scrollToDashboard();">50 Decision Trees</a></li>
+          <li><a onclick="scrollToDashboard();">Gemini Explainer</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h4>Appearance</h4>
+        <button class="appearance-btn" id="footerThemeBtn">
+          <span>☀️</span>
+          <span>Light Theme</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
