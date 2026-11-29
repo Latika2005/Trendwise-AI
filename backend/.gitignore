@@ -1,0 +1,12 @@
+# Environment variables & API keys
+.env
+.env.*
+!.env.example
+
+# Python & local artifacts
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.db
+models/*.joblib

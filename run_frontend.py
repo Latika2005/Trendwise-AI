@@ -27,7 +27,7 @@ def backend_is_healthy():
     try:
         with urllib.request.urlopen(BACKEND_HEALTH_URL, timeout=1) as response:
             return response.status == 200 and json.load(response).get("status") == "ok"
-    except urllib.error.URLError:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         return False
 
 
@@ -36,6 +36,7 @@ def start_backend():
         print(f"  • Backend API      : http://127.0.0.1:8000 (already running)")
         return None
 
+    print("  • Starting Backend API (loading ML libraries, please wait)...")
     virtualenv_python = (
         BACKEND_DIR / ".venv" / "Scripts" / "python.exe"
         if os.name == "nt"
@@ -56,7 +57,8 @@ def start_backend():
         cwd=str(BACKEND_DIR),
     )
 
-    deadline = time.monotonic() + 30
+    # Cold-importing pandas/scikit-learn/yfinance on Windows can take >30s.
+    deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(
@@ -73,7 +75,7 @@ def start_backend():
 
     stop_backend(process)
     raise RuntimeError(
-        "Backend did not become healthy within 30 seconds. "
+        "Backend did not become healthy within 90 seconds. "
         "Check the startup output and backend dependencies."
     )
 

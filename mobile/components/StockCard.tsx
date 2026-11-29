@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAppTheme } from '../context/ThemeContext';
-import { StockSummary } from '../services/api';
+import { StockItem } from '../services/api';
 
 interface StockCardProps {
   stock: StockItem;
@@ -37,33 +37,43 @@ export function StockCard({
           <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
             {stock.short_name}
           </Text>
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              onToggleStar();
-            }}
-            hitSlop={10}
-            accessibilityLabel={
-              isStarred ? `Remove ${stock.name} from watchlist` : `Save ${stock.name} to watchlist`
-            }
-          >
-            <Ionicons
-              name={isStarred ? 'star' : 'star-outline'}
-              size={18}
-              color={isStarred ? '#F59E0B' : colors.textMuted}
-            />
-          </Pressable>
+          <View style={[styles.exchangeBadge, { backgroundColor: colors.primarySoft }]}>
+            <Text style={[styles.exchangeText, { color: colors.primary }]}>
+              {stock.exchange}
+            </Text>
+          </View>
         </View>
-        <Text style={[styles.ticker, { color: colors.textMuted }]}>{stock.ticker}</Text>
+        <Text style={[styles.fullName, { color: colors.textSecondary }]} numberOfLines={1}>
+          {stock.name}
+        </Text>
+        <Text style={[styles.meta, { color: colors.textMuted }]} numberOfLines={1}>
+          {stock.ticker} · {stock.sector}
+        </Text>
       </View>
 
       <View style={styles.right}>
-        <Text style={[styles.exchange, { color: colors.textSecondary }]}>
-          {stock.exchange}
-        </Text>
-        <Text style={[styles.currency, { color: colors.textMuted }]}>
-          {stock.currency} · Analyze
-        </Text>
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onToggleStar();
+          }}
+          hitSlop={10}
+          accessibilityLabel={
+            isStarred ? `Remove ${stock.short_name} from watchlist` : `Save ${stock.short_name} to watchlist`
+          }
+        >
+          <Ionicons
+            name={isStarred ? 'star' : 'star-outline'}
+            size={20}
+            color={isStarred ? '#F59E0B' : colors.textMuted}
+          />
+        </Pressable>
+        <View style={styles.actionRow}>
+          <Text style={[styles.currencyTag, { color: colors.textMuted }]}>
+            {stock.currency_symbol}
+          </Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        </View>
       </View>
     </Pressable>
   );
@@ -116,12 +126,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  exchange: {
-    fontSize: 14,
-    fontWeight: '700',
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
-  currency: {
-    fontSize: 12,
-    fontWeight: '600',
+  currencyTag: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 });
